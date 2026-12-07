@@ -1,6 +1,9 @@
 .. _target_api_bf_plot:
+
 BF-PLOT - Plotting and Visualization
 ====================================
+
+See :ref:`DataPlotting` for backend selection, figure ownership, camera and live settings.
 
 .. image:: images/MLPro-BF-Plot_class_diagram.drawio.png
    :scale: 50%

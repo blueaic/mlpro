@@ -5,6 +5,9 @@ Howto BF-STREAMS-102: Tasks, Workflows and Stream Scenarios
 
 This howto demonstrates the complete DSP architecture: implementing a custom StreamTask, arranging several tasks in a dependency graph, combining the workflow with a Stream, and executing both through a StreamScenario.
 
+Arrange the Qt plot windows while the workflow is paused. Select **Play** to run the stream,
+then **End** to stop. If the stream exhausts first, use **End** to leave final inspection.
+
 **Executable code**
 
 .. literalinclude:: ../../../../../../../../../test/howtos/bf/streams/howto_bf_streams_102_tasks_workflows_and_stream_scenarios.py

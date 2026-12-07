@@ -1,6 +1,9 @@
 .. _target_ap_bf_streams:
+
 BF-STREAMS - Stream processing
 ==============================
+
+See :ref:`target_bf_streams_processing_01` for the singleton control-packet contract and EOS.
 
 .. image:: images/MLPro-BF-Streams_class_diagram.drawio.png
    :scale: 50%
@@ -14,6 +17,7 @@ BF-STREAMS - Stream processing
 
 
 .. _target_api_pool_bf:
+
 Pool objects
 ------------
 

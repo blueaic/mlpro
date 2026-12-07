@@ -13,8 +13,9 @@ This example demonstrates a larger hybrid preprocessing workflow with several co
 
 **Results**
 
-After starting the How-To, the workflow and task windows appear. They can be arranged on the screen before the actual
-processing is started with a keystroke.
+Arrange the Qt workflow and task windows while paused. Select **Play** or **Step Forward**
+in the master toolbar to begin. Select **End** to stop before exhaustion or to leave the final
+inspection wait.
 
 .. image::
     images/howto_oa_pp_121.gif

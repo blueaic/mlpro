@@ -38,6 +38,15 @@ A custom task usually only needs to specialize ``_run()``:
 
 **Shared processing state.** After a task has run, its resulting instance dictionary is stored in the workflow's **StreamShared** object under the task id. A dependent task retrieves the instance sets of its predecessor tasks from this shared object. This gives every task a well-defined input while still allowing the workflow to coordinate parallel branches.
 
+**Control instances.** :class:`~mlpro.bf.streams.basics.InstanceControl` subclasses carry in-band
+messages. Send each control in its own singleton packet, for example
+``workflow.run(p_instances={message.id: (InstTypeNew, message)})``.
+A task inspects the first entry and passes a control to
+:meth:`~mlpro.bf.streams.basics.StreamTask._process_ctrl_instance`. The default hook does nothing.
+The original instance continues through the normal successor routes, including joins. Controls
+bypass ordinary processing, duplication, adaptation and data plotting. A control packet works
+with or without visualization. Do not mix controls with observations.
+
 Stream workflows
 ----------------
 
@@ -65,6 +74,25 @@ can be configured with task objects rather than by manually moving data between 
 When an external instance dictionary starts a new workflow cycle, the workflow resets its shared instance state and executes the tasks according to these dependencies. Tasks therefore focus on their processing function while the workflow handles routing, synchronization, and shared results.
 
 **Range of asynchronicity.** StreamTask and StreamWorkflow inherit MLPro's multitasking concepts. Their ``p_range_max`` setting controls the permitted execution range, from synchronous execution to thread- or process-based execution where supported. DSP pipelines can therefore retain the same logical task graph while adapting execution to the application environment.
+
+**Interactive execution.** A visual workflow running synchronously on the GUI thread with a
+usable Qt master toolbar opens paused. Select ``p_range_max=Range.C_RANGE_NONE`` when constructing
+the workflow for this mode. Arrange the master, task and helper windows before selecting
+**Play** or **Step Forward**. One step admits one complete call to
+:meth:`~mlpro.bf.streams.basics.StreamWorkflow.run` and counts it after the successors finish.
+A batch counts as one packet even when tasks add or remove instances. The selector offers 1,
+10, 100 and 1000 and accepts a positive integer. An edit changes the budget for the next Step
+request. Pause takes effect before the next dispatch. End wakes a paused workflow, finishes
+any admitted packet and terminates the scenario at its regular boundary.
+
+The same GUI-thread commands are available through
+:meth:`~mlpro.bf.streams.basics.StreamWorkflow.play`,
+:meth:`~mlpro.bf.streams.basics.StreamWorkflow.pause`,
+:meth:`~mlpro.bf.streams.basics.StreamWorkflow.step` and
+:meth:`~mlpro.bf.streams.basics.StreamWorkflow.end`. Use them from GUI callbacks once the controls
+are active. ``p_show_controls``, ``p_start_paused`` and ``p_wait_at_end`` default to true,
+and ``p_step_size`` defaults to one. Headless runs, asynchronous workflows and workflows with
+hidden or unavailable controls proceed without GUI waits.
 
 Stream scenarios
 ----------------
@@ -95,7 +123,12 @@ During execution the scenario repeatedly performs the same cycle:
 
 ``get next Instance -> mark as new -> run StreamWorkflow -> update visualization -> next cycle``
 
-When the stream is exhausted, the scenario detects the end of data. This makes StreamScenario the natural place to assemble reproducible DSP applications while keeping Stream and StreamTask implementations reusable in other scenarios.
+At natural exhaustion the scenario delivers one :class:`~mlpro.bf.streams.basics.InstanceEOS`
+per iterator reset, including an empty stream. Early End and cycle limits emit no EOS. EOS carries
+its meaning in its type and is delivered without an ordinary admission or step. With
+``p_wait_at_end=True`` and eligible Qt controls, the plots stay open and responsive after EOS for
+inspection, native navigation, live settings and Save. Press **End** to return from the scenario.
+Use End for normal termination rather than closing the master window.
 
 **Visualization and helpers.** StreamTask and StreamWorkflow provide default 2D, 3D, and nD visualization for numeric feature data. The current stream subsystem also provides **StreamHelper** and **StreamTaskHelper** as extension points for additional task-related visualization or event-driven helper functionality without putting that logic into the processing task itself.
 
