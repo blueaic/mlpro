@@ -96,7 +96,6 @@ This module provides various classes related to data plotting.
 
 # Python imports
 import atexit
-import json
 import os
 import sys
 from math import isfinite
@@ -398,7 +397,7 @@ class PlotSettings(KWArgs):
 
 
 # --------------------------------------------------------------------------------------------------
-    def _restore_options(self, p_config: ConfigFile, p_identity: str) -> None:
+    def _restore_options(self, p_config: ConfigFile, p_key: str) -> None:
         """
         Load each editable field once for this settings object.
 
@@ -406,18 +405,17 @@ class PlotSettings(KWArgs):
         ----------
         p_config : ConfigFile
             Existing plot geometry configuration file.
-        p_identity : str
-            Stable settings-owner key within the script.
+        p_key : str
+            Existing window configuration key.
         """
 
         # 1. Bind persistence to the first settings owner for the life of this object.
         if self._plot_config is not None:
             return
 
-        self._plot_config = p_config, p_identity
+        self._plot_config = p_config, p_key
         try:
-            records = p_config.get(p_key='__mlpro_plot_settings__')
-            saved = records.get(p_identity, {})
+            saved = p_config.get(p_key=p_key).get('plot_settings', {})
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             return
 
@@ -448,19 +446,19 @@ class PlotSettings(KWArgs):
         if self._plot_config is None or p_name not in self._editable_options:
             return
 
-        config, identity = self._plot_config
+        config, key = self._plot_config
         try:
-            records = config.get(p_key='__mlpro_plot_settings__')
+            window = config.get(p_key=key)
         except (OSError, ValueError, KeyError, TypeError):
-            records = {}
+            window = {}
 
-        if not isinstance(records, dict):
-            records = {}
-        record = records.get(identity)
+        if not isinstance(window, dict):
+            window = {}
+        record = window.get('plot_settings')
         if not isinstance(record, dict):
-            record = records[identity] = {}
+            record = window['plot_settings'] = {}
         record[p_name] = getattr(self, p_name)
-        config.set(p_key='__mlpro_plot_settings__', p_values=records)
+        config.set(p_key=key, p_values=window)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -673,7 +671,6 @@ class Plottable:
     C_PLOT_DEFAULT_VIEW: str = PlotSettings.C_VIEW_ND
     C_PLOT_DETAIL_LEVEL: int = 0
     C_PLOT_CONFIG_PATH: str = 'mlpro-plot-settings'
-    _plot_identity_counts = {}
 
 # --------------------------------------------------------------------------------------------------
     def __init__(self, p_visualize: bool = False):
@@ -728,7 +725,6 @@ class Plottable:
             + '.json'
         )
         self._cfg_key = None
-        self._plot_settings_identity = None
         self._bound_plot = None
 
 
@@ -893,10 +889,6 @@ class Plottable:
         # 2.2 Plot settings per view
         self.set_plot_settings(p_plot_settings=p_plot_settings)
 
-        # 2.3 Restore editable settings before creating the window or styling axes.
-        if self._plot_backend.C_EDITABLE_SETTINGS:
-            self._restore_plot_options()
-
         if p_figure is None and self._plot_settings.axes is not None:
             p_figure = self._plot_settings.axes.figure
 
@@ -985,32 +977,6 @@ class Plottable:
 
 
 # --------------------------------------------------------------------------------------------------
-    def _restore_plot_options(self) -> None:
-        """
-        Resolve a stable owner identity and restore its settings before initialization.
-        """
-
-        # 1. Use workflow ownership and task binding order when available.
-        if self._plot_settings_identity is None:
-            plot_type = type(self)
-            name = getattr(self, '_plot_supplied_name', None)
-            parent = getattr(self, '_plot_config_parent', None)
-            position = getattr(self, '_plot_config_position', None)
-            if position is None:
-                key = (self._cfg_file._fname, plot_type.__module__, plot_type.__qualname__, name)
-                position = self._plot_identity_counts.get(key, 0)
-                self._plot_identity_counts[key] = position + 1
-            self._plot_settings_identity = json.dumps(
-                [parent, plot_type.__module__, plot_type.__qualname__, name, position]
-            )
-
-        # 2. Each settings object uses the identity of the first plot that restored it.
-        self._plot_settings._restore_options(
-            p_config=self._cfg_file, p_identity=self._plot_settings_identity
-        )
-
-
-# --------------------------------------------------------------------------------------------------
     def _init_figure(self, p_window_title: str = None):
         """
         Method to initialize a suitable standalone Matplotlib figure.
@@ -1035,13 +1001,17 @@ class Plottable:
         if self._cfg_key is None:
             self._cfg_key = self._plot_backend.figure_get_title(p_figure=self._figure)
 
-        # 5 Make window visible
+        # 5 Restore editable settings using the existing window key.
+        if self._plot_backend.C_EDITABLE_SETTINGS:
+            self._plot_settings._restore_options(p_config=self._cfg_file, p_key=self._cfg_key)
+
+        # 6 Make window visible
         plt.pause(0.1)
 
-        # 6 Recover size and position of the window
+        # 7 Recover size and position of the window
         self._recover_window_geometry()
 
-        # 7 Bring window on top
+        # 8 Bring window on top
         self.force_fg()
 
 
@@ -1067,6 +1037,10 @@ class Plottable:
             return
 
         # 2 Set geometry
+        if not isinstance(geometry, dict):
+            return
+        if not all(name in geometry for name in ('xpos', 'ypos', 'width', 'height', 'state')):
+            return
         self._plot_backend.figure_set_geometry(p_figure=self._figure, p_geometry=geometry)
 
 
@@ -1209,7 +1183,14 @@ class Plottable:
             def store_geometry():
                 try:
                     geometry = backend.figure_get_geometry(p_figure=figure)
-                    config.set(p_key=key, p_values=geometry)
+                    try:
+                        record = config.get(p_key=key)
+                    except (OSError, ValueError, KeyError, TypeError):
+                        record = {}
+                    if not isinstance(record, dict):
+                        record = {}
+                    record.update(geometry)
+                    config.set(p_key=key, p_values=record)
                 except (AttributeError, RuntimeError, TypeError, ValueError):
                     pass
 
