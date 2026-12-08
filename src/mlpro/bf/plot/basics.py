@@ -677,29 +677,24 @@ class Plottable:
 # --------------------------------------------------------------------------------------------------
     def __init__(self, p_visualize: bool = False):
 
-        # 0 Inactive visualization finally turns off all public api methods
-        if not p_visualize:
-            for name in dir(self):
-                if not name.startswith('_'):
-                    if callable(getattr(self, name)):
-                        setattr(self, name, self._disabled)
-            return
-
-
-        # 1 Initialize attributes needed (even in 'dark' mode)
+        # 1 Check visualization prerequisites
         self._visualize = p_visualize and self.C_PLOT_ACTIVE
-        self._plot_settings: PlotSettings = None
 
-        # 1.1 Import plot packages
-        if self._visualize:
+        if self._visualize: 
+            # 1.1 Import plot packages on demand
             self._visualize = self._import_plot_packages()
 
-        # 1.2 Do nothing if visualization is turned off
         if not self._visualize:
+            # 1.2 Visualization finally disabled
+            for name, method in vars(Plottable).items():
+                if not name.startswith('_') and callable(method):
+                    setattr(self, name, self._disabled)
+
             return
 
 
         # 2 Initialize further attributes
+        self._plot_settings: PlotSettings = None
         self.plot_detail_level = self.C_PLOT_DETAIL_LEVEL
         self._plot_initialized: bool = False
         self._plot_first_time: bool = True
