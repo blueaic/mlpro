@@ -184,6 +184,11 @@ class PlotSettings(KWArgs):
     p_max_fps : float, optional
         Automatic draws per figure per second, measured between draw starts. Zero disables the
         ceiling. Default is 25.
+    p_max_instances_per_sec : float, optional
+        Maximum input instances per second in a visualized synchronous workflow. Zero disables
+        pacing. Default is zero.
+    p_show_legend : bool, optional
+        Display the axes legend. Default is True.
     p_dark_mode : bool, optional
         Use local dark colors when True. Default is False.
     p_show_axes : bool, optional
@@ -220,6 +225,8 @@ class PlotSettings(KWArgs):
         'dark_mode',
         'show_axes',
         'show_grids',
+        'show_legend',
+        'max_instances_per_sec',
         'force_fg',
         'max_fps',
         'step_rate',
@@ -271,6 +278,8 @@ class PlotSettings(KWArgs):
         p_start_paused: bool = True,
         p_step_size: int = 1,
         p_wait_at_end: bool = True,
+        p_max_instances_per_sec: float = 0.0,
+        p_show_legend: bool = True,
         **p_kwargs,
     ):
 
@@ -294,6 +303,8 @@ class PlotSettings(KWArgs):
             ('step_rate', p_step_rate),
             ('force_fg', p_force_fg),
             ('max_fps', p_max_fps),
+            ('max_instances_per_sec', p_max_instances_per_sec),
+            ('show_legend', p_show_legend),
             ('dark_mode', p_dark_mode),
             ('show_axes', p_show_axes),
             ('show_grids', p_show_grids),
@@ -375,6 +386,7 @@ class PlotSettings(KWArgs):
                 'dark_mode'
                 | 'show_axes'
                 | 'show_grids'
+                | 'show_legend'
                 | 'force_fg'
                 | 'view_3d_auto_rotate'
                 | 'show_controls'
@@ -383,7 +395,7 @@ class PlotSettings(KWArgs):
                 valid = isinstance(p_value, bool)
             case _:
                 valid = self._is_finite_number(p_value=p_value)
-                if valid and p_name == 'max_fps':
+                if valid and p_name in ('max_fps', 'max_instances_per_sec'):
                     valid = p_value >= 0
                 elif valid and p_name == 'view_3d_focal_length':
                     valid = p_value > 0
@@ -552,7 +564,8 @@ class PlotSettings(KWArgs):
         """
 
         if self.axes is not None:
-            self.axes.legend(title=p_title, **p_kwargs)
+            legend = self.axes.legend(title=p_title, **p_kwargs)
+            legend.set_visible(self.show_legend)
             self._legend_title = p_title
             self._legend_kwargs = p_kwargs.copy()
 
@@ -574,9 +587,10 @@ class PlotSettings(KWArgs):
 
         handles, labels = self.axes.get_legend_handles_labels()
         if handles:
-            self.axes.legend(
+            legend = self.axes.legend(
                 title=self._legend_title, handles=handles, labels=labels, **self._legend_kwargs
             )
+            legend.set_visible(self.show_legend)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -601,6 +615,8 @@ class PlotSettings(KWArgs):
             p_id=self.id,
             p_view_autoselect=self.view_autoselect,
             p_max_fps=self.max_fps,
+            p_max_instances_per_sec=self.max_instances_per_sec,
+            p_show_legend=self.show_legend,
             p_dark_mode=self.dark_mode,
             p_show_axes=self.show_axes,
             p_show_grids=self.show_grids,
@@ -1107,7 +1123,14 @@ class Plottable:
         Matplotlib.
         """
 
-        # 1. Record the start of the automatic draw before rendering and servicing events.
+        # 1. Respect hidden legends, including those created directly by custom plot methods.
+        for axes, owner in self._figure._mlpro_axes.items():
+            if not owner.get_plot_settings().show_legend:
+                legend = axes.get_legend()
+                if legend is not None and legend.get_visible():
+                    legend.set_visible(False)
+
+        # 2. Record the start of the automatic draw before rendering and servicing events.
         self._figure._mlpro_last_draw = monotonic()
         self._figure.canvas.draw()
         self._service_plot_events()
@@ -1129,6 +1152,11 @@ class Plottable:
 
 
         # 2. Clear the rendered state before servicing GUI callbacks.
+        for axes, owner in figure._mlpro_axes.items():
+            if not owner.get_plot_settings().show_legend:
+                legend = axes.get_legend()
+                if legend is not None:
+                    legend.set_visible(False)
         figure.canvas.draw()
         for settings, _ in figure._mlpro_plots.values():
             settings._refresh_required = False
@@ -1344,6 +1372,11 @@ class Plottable:
                         (0.0, 0.0, 0.0, 0.0) if settings.dark_mode else (0.95, 0.95, 0.95, 0.5)
                     )
 
+        if p_name in (None, 'show_legend'):
+            legend = axes.get_legend()
+            if legend is not None:
+                legend.set_visible(settings.show_legend)
+
         if p_name in (None, 'show_axes'):
             self._set_axes_visibility(p_axes=axes, p_visible=settings.show_axes)
 
@@ -1426,6 +1459,7 @@ class Plottable:
         figures = {plot._figure for plot in settings._registered_obj}
         if p_name in (
             'max_fps',
+            'max_instances_per_sec',
             'step_rate',
             'step_size',
             'wait_at_end',
