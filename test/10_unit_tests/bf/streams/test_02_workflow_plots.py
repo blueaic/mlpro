@@ -154,8 +154,8 @@ def test_toolbar_settings_and_final_inspection(
         settings._set_option(p_name='step_rate', p_value=20)
         history.get_plot_settings()._set_option(p_name='step_rate', p_value=20)
         assert workflow._cfg_file.get(p_key=workflow._cfg_key) == geometry
-        recovered = workflow._cfg_file.get(p_key='__mlpro_plot_settings__')
-        assert recovered[workflow._plot_settings_identity]['step_size'] == 10
+        recovered = workflow._cfg_file.get(p_key=workflow._cfg_key)
+        assert recovered['plot_settings']['step_size'] == 10
         assert controls.toggle.text() == 'Play' and controls.step.isEnabled()
         button('Play').trigger()
         assert controls.toggle.text() == 'Pause' and not controls.step.isEnabled()
@@ -499,13 +499,13 @@ def test_settings_restore_per_owner(qt_demo, monkeypatch, report_summary):
     original._store_window_geometry()
     config = original._cfg_file
     old_geometry = config.get(p_key=original._cfg_key)
-    records = config.get(p_key='__mlpro_plot_settings__')
-    assert set(records) == {original._plot_settings_identity, history._plot_settings_identity}
-    records[original._plot_settings_identity].update(max_fps='invalid', start_paused=False)
-    config.set(p_key='__mlpro_plot_settings__', p_values=records)
+    record = config.get(p_key=original._cfg_key)
+    assert record['plot_settings']['show_axes'] is False
+    assert config.get(p_key=history._cfg_key)['plot_settings']['dark_mode'] is True
+    record['plot_settings'].update(max_fps='invalid', start_paused=False)
+    config.set(p_key=original._cfg_key, p_values=record)
 
     # 2. Simulate restart with the same workflow and task order and a changed initial default.
-    monkeypatch.setattr(Plottable, '_plot_identity_counts', {})
     ns = runpy.run_path(
         str(
             Path(__file__).parents[3]
@@ -522,14 +522,16 @@ def test_settings_restore_per_owner(qt_demo, monkeypatch, report_summary):
         restored.init_plot()
         settings = restored.get_plot_settings()
         own = restored.get_tasks()[0].get_plot_settings()
-        assert restored._plot_settings_identity == original._plot_settings_identity
+        assert restored._cfg_key == original._cfg_key
         assert copy.get_plot_settings() is settings and own is not settings
         assert not settings.force_fg and not settings.show_axes and settings.step_size == 10
         assert settings.start_paused and settings.max_fps == 25
         assert own.dark_mode and own.plot_horizon == 25 and settings.plot_horizon == 500
         flag = QtCore.Qt.WindowType.WindowStaysOnTopHint
         assert not restored._plot_window.windowFlags() & flag
-        assert config.get(p_key=original._cfg_key) == old_geometry
+        assert {k: v for k, v in config.get(p_key=original._cfg_key).items()
+                if k != 'plot_settings'} == {k: v for k, v in old_geometry.items()
+                                            if k != 'plot_settings'}
         assert restored._prepare_controls() and restored._controls.selector.currentText() == '10'
         assert not restored._playing
     finally:
