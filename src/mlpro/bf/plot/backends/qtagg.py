@@ -8,11 +8,12 @@
 # -- 2024-12-30  0.1.0     DA       Initial implementation
 # -- 2025-01-03  0.2.0     DA       Refactoring
 # -- 2025-04-05  0.3.0     DA       Aligment with Qt6/PySide 6.9.0
-# -- 2026-12-07  0.4.0     BA       Add Qt workflow controls and a live plot settings editor
+# -- 2026-12-07  0.4.0     DA       Add Qt workflow controls and a live plot settings editor
+# -- 2026-12-08  0.5.0     DA       Synchronize native stream actions and editors
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 0.4.0 (2026-12-07)
+Ver. 0.5.0 (2026-12-08)
 
 This module provides an integration for Matplotlib backend 'qtagg'.
 
@@ -20,6 +21,7 @@ This module provides an integration for Matplotlib backend 'qtagg'.
 
 # Python imports
 from collections.abc import Callable
+from weakref import ref
 
 # 3rd party imports
 try:
@@ -36,11 +38,8 @@ from mlpro.bf.plot.backends import PlotBackend, WindowGeometry, WSNORMAL, WSMINI
 from mlpro.bf.exceptions import ParamError
 
 
-
 # Public API
 __all__ = ['PlotBackendqtagg', 'PlotBackendQtAgg']
-
-
 
 
 
@@ -52,6 +51,8 @@ class PlotBackendqtagg(PlotBackend):
     """
 
     C_NAME = 'qtagg'
+    C_EDITABLE_SETTINGS = True
+
 
 # --------------------------------------------------------------------------------------------------
     def on_gui_thread(self) -> bool:
@@ -61,6 +62,7 @@ class PlotBackendqtagg(PlotBackend):
 
         # 1. Use Qt's main-thread identity even before window creation.
         return QtCore.QThread.isMainThread()
+
 
 # --------------------------------------------------------------------------------------------------
     def set_foreground(self, p_figure: Figure, p_enabled: bool) -> None:
@@ -76,15 +78,22 @@ class PlotBackendqtagg(PlotBackend):
         """
 
         # 1. Restore visibility after Qt changes the window flag.
-        window = p_figure.canvas.manager.window
-        window.setWindowFlag(QtCore.Qt.WindowType.WindowStaysOnTopHint, p_enabled)
-        window.show()
+        window = getattr(p_figure.canvas.manager, 'window', None)
+        if window is None:
+            return
+
+        flag = QtCore.Qt.WindowType.WindowStaysOnTopHint
+        if bool(window.windowFlags() & flag) != p_enabled:
+            window.setWindowFlag(flag, p_enabled)
+            window.show()
+
 
 # --------------------------------------------------------------------------------------------------
     def add_stream_controls(
         self,
         p_figure: Figure,
         p_settings,
+        p_save_step_size: Callable[[int], None],
         p_play: Callable[[], None],
         p_pause: Callable[[], None],
         p_step: Callable[[], None],
@@ -99,6 +108,8 @@ class PlotBackendqtagg(PlotBackend):
             Workflow master figure.
         p_settings : PlotSettings
             The assigned master settings.
+        p_save_step_size : callable
+            Apply and save a validated step-size edit.
         p_play, p_pause, p_step, p_end : callable
             Callbacks that change execution at workflow packet boundaries.
 
@@ -109,16 +120,16 @@ class PlotBackendqtagg(PlotBackend):
         """
 
         # 1. Leave toolbar-free figures independent of the interactive gate.
-        toolbar = p_figure.canvas.toolbar
+        toolbar = getattr(p_figure.canvas, 'toolbar', None)
         if not isinstance(toolbar, QtWidgets.QToolBar) or not toolbar.isVisible():
             return None
 
-        controls = _StreamControls()
+        controls = _StreamControls(p_toolbar=toolbar)
         p_figure._mlpro_stream_controls = controls
-        toolbar.addSeparator()
-        for label, callback in (('Play', p_play), ('Pause', p_pause), ('Step Forward', p_step)):
-            toolbar.addAction(label).triggered.connect(callback)
-
+        controls.settings = p_settings
+        controls.toggle.triggered.connect(lambda: p_pause() if controls.running else p_play())
+        controls.step.triggered.connect(p_step)
+        controls.end.triggered.connect(p_end)
 
         # 2. Accept arbitrary positive integer step sizes as well as the presets.
         selector = QtWidgets.QComboBox(toolbar)
@@ -131,19 +142,50 @@ class PlotBackendqtagg(PlotBackend):
         )
         selector.addItems(['1', '10', '100', '1000'])
         selector.setCurrentText(str(p_settings.step_size))
-        selector.activated.connect(
-            lambda _index: p_settings._set_option(
-                p_name='step_size', p_value=int(selector.currentText())
-            )
-        )
-        selector.lineEdit().editingFinished.connect(
-            lambda: p_settings._set_option(p_name='step_size', p_value=int(selector.currentText()))
-        )
+
+        def update_step_size():
+            if selector.lineEdit().hasAcceptableInput():
+                try:
+                    p_save_step_size(int(selector.currentText()))
+                except ValueError:
+                    selector.setCurrentText(str(p_settings.step_size))
+
+        selector.activated.connect(lambda _index: update_step_size())
+        selector.lineEdit().editingFinished.connect(update_step_size)
         controls.selector = selector
-        controls.settings = p_settings
-        toolbar.addWidget(selector)
-        toolbar.addAction('End').triggered.connect(p_end)
+        controls.selector_action = toolbar.insertWidget(controls.end, selector)
         return controls
+
+
+# --------------------------------------------------------------------------------------------------
+    def remove_stream_controls(self, p_figure: Figure) -> None:
+        """
+        Detach the workflow actions and release their callbacks.
+
+        Parameters
+        ----------
+        p_figure : Figure
+            Figure that hosted the workflow controls.
+        """
+
+        # 1. Remove only actions contributed by the stream toolbar.
+        controls = p_figure._mlpro_stream_controls
+        del p_figure._mlpro_stream_controls
+        for action in (controls.toggle, controls.step, controls.end):
+            action.triggered.disconnect()
+        controls.selector.activated.disconnect()
+        controls.selector.lineEdit().editingFinished.disconnect()
+        toolbar = p_figure.canvas.toolbar
+        for action in (
+            controls.separator,
+            controls.toggle,
+            controls.step,
+            controls.selector_action,
+            controls.end,
+        ):
+            toolbar.removeAction(action)
+            action.deleteLater()
+
 
 # --------------------------------------------------------------------------------------------------
     def add_settings_menu(self, p_figure: Figure, p_plots: dict) -> None:
@@ -160,6 +202,8 @@ class PlotBackendqtagg(PlotBackend):
 
         # 1. Resolve the appropriate plot when the menu is opened.
         canvas = p_figure.canvas
+        if not isinstance(canvas, QtWidgets.QWidget):
+            return
 
         def open_menu(p_position):
             menu = QtWidgets.QMenu(canvas)
@@ -176,9 +220,58 @@ class PlotBackendqtagg(PlotBackend):
                 )
             if owners:
                 menu.exec(canvas.mapToGlobal(p_position))
+            menu.deleteLater()
 
+        canvas._mlpro_menu_policy = canvas.contextMenuPolicy()
+        canvas._mlpro_open_settings_menu = open_menu
         canvas.setContextMenuPolicy(QtCore.Qt.ContextMenuPolicy.CustomContextMenu)
         canvas.customContextMenuRequested.connect(open_menu)
+
+
+# --------------------------------------------------------------------------------------------------
+    def remove_settings_menu(self, p_figure: Figure) -> None:
+        """
+        Restore the canvas menu after the last plot is detached.
+
+        Parameters
+        ----------
+        p_figure : Figure
+            Figure whose settings menu is removed.
+        """
+
+        # 1. Disconnect only the session's settings callback.
+        canvas = p_figure.canvas
+        if not hasattr(canvas, '_mlpro_open_settings_menu'):
+            return
+
+        canvas.customContextMenuRequested.disconnect(canvas._mlpro_open_settings_menu)
+        canvas.setContextMenuPolicy(canvas._mlpro_menu_policy)
+        del canvas._mlpro_menu_policy
+        del canvas._mlpro_open_settings_menu
+
+
+# --------------------------------------------------------------------------------------------------
+    def close_settings(self, p_figure: Figure, p_plot) -> None:
+        """
+        Close editors for a detached plot.
+
+        Parameters
+        ----------
+        p_figure : Figure
+            Figure containing the editors.
+        p_plot : Plottable
+            Plot whose binding ended.
+        """
+
+        # 1. Leave editors for surviving plots open.
+        window = getattr(p_figure.canvas.manager, 'window', None)
+        if window is None:
+            return
+
+        for dialog in window.findChildren(QtWidgets.QDialog, 'mlpro-plot-settings'):
+            if dialog._mlpro_plot() is p_plot:
+                dialog.close()
+
 
 # --------------------------------------------------------------------------------------------------
     def _show_settings(self, p_plot) -> None:
@@ -193,17 +286,25 @@ class PlotBackendqtagg(PlotBackend):
 
         # 1. Keep editors modeless so the native navigation remains available.
         figure = p_plot._figure
+        if p_plot not in getattr(figure, '_mlpro_plots', ()):
+            return
+
         settings = p_plot.get_plot_settings()
         dialog = QtWidgets.QDialog(figure.canvas.manager.window)
         dialog.setAttribute(QtCore.Qt.WidgetAttribute.WA_DeleteOnClose)
         dialog.setWindowTitle('Plot settings')
+        dialog.setObjectName('mlpro-plot-settings')
+        dialog._mlpro_plot = ref(p_plot)
         layout = QtWidgets.QFormLayout(dialog)
         status = QtWidgets.QLabel(dialog)
         controls = getattr(figure, '_mlpro_stream_controls', None)
 
         def apply(p_name, p_value):
             try:
-                p_plot._edit_plot_option(p_name=p_name, p_value=p_value)
+                plot = dialog._mlpro_plot()
+                if plot is None or plot not in getattr(figure, '_mlpro_plots', ()):
+                    return
+                plot._edit_plot_option(p_name=p_name, p_value=p_value)
             except ParamError as exception:
                 status.setText(str(exception))
             else:
@@ -247,19 +348,21 @@ class PlotBackendqtagg(PlotBackend):
             field.setObjectName(p_name)
             layout.addRow(p_label, field)
 
-
         # 2. Expose settings according to their figure, axes and workflow ownership.
         checkbox('dark_mode', 'Dark mode')
-        checkbox('grid', 'Grid')
+        axes = settings.axes
+        owns_axes = figure._mlpro_axes[axes].get_plot_settings() is settings
+        if owns_axes:
+            checkbox('show_axes', 'Show axes')
+            checkbox('show_grids', 'Show grids')
         if figure._mlpro_settings is settings:
             numeric('max_fps', 'Maximum FPS (0 = unlimited)', float)
             checkbox('force_fg', 'Keep window on top')
         numeric('step_rate', 'Draw every N updates', int)
 
-        axes = settings.axes
         if settings.view == settings.C_VIEW_ND:
             numeric('plot_horizon', 'Visible history (0 = all)', int)
-        if axes.name == '3d' and figure._mlpro_axes[axes].get_plot_settings() is settings:
+        if axes.name == '3d' and owns_axes:
             choice(
                 'view_3d_projection',
                 'Projection',
@@ -289,10 +392,11 @@ class PlotBackendqtagg(PlotBackend):
         layout.addRow(status)
         dialog.show()
 
-# --------------------------------------------------------------------------------------------------
+
 # --------------------------------------------------------------------------------------------------
     def _figure_force_foreground_default(self, p_figure: Figure):
         self.set_foreground(p_figure=p_figure, p_enabled=True)
+
 
 # --------------------------------------------------------------------------------------------------
     def _figure_get_geometry_default(self, p_figure: Figure) -> WindowGeometry:
@@ -319,6 +423,7 @@ class PlotBackendqtagg(PlotBackend):
             'height': size.height(),
             'state': state,
         }
+
 
 # --------------------------------------------------------------------------------------------------
     def _figure_set_geometry_default(self, p_figure: Figure, p_geometry: WindowGeometry):
@@ -356,14 +461,61 @@ class PlotBackendQtAgg(PlotBackendqtagg):
 # --------------------------------------------------------------------------------------------------
 class _StreamControls:
     """
-    Run a local Qt event loop while the synchronous caller waits.
+    Run a local Qt event loop and present the available stream actions.
+
+    Parameters
+    ----------
+    p_toolbar : QtWidgets.QToolBar
+        Native Matplotlib toolbar to extend.
     """
 
 # --------------------------------------------------------------------------------------------------
-    def __init__(self) -> None:
-        # 1. Reuse Qt's event loop for admission and final inspection.
+    def __init__(self, p_toolbar: QtWidgets.QToolBar) -> None:
+        # 1. Reuse Qt's event loop and native media actions.
         self._loop = QtCore.QEventLoop()
         self.exhausted = False
+        self.running = False
+        style = p_toolbar.style()
+        icon = style.StandardPixmap
+        self._play_icon = style.standardIcon(icon.SP_MediaPlay)
+        self._pause_icon = style.standardIcon(icon.SP_MediaPause)
+        self.separator = p_toolbar.addSeparator()
+        self.toggle = p_toolbar.addAction(self._play_icon, 'Play')
+        self.toggle.setObjectName('mlpro-play-pause')
+        self.step = p_toolbar.addAction(
+            style.standardIcon(icon.SP_MediaSkipForward), 'Step Forward'
+        )
+        self.step.setObjectName('mlpro-step-forward')
+        self.step.setToolTip('Step Forward by the selected number of packets')
+        self.end = p_toolbar.addAction(style.standardIcon(icon.SP_MediaStop), 'End')
+        self.end.setObjectName('mlpro-end')
+        self.end.setToolTip('End the stream session')
+
+
+# --------------------------------------------------------------------------------------------------
+    def set_state(self, p_running: bool, p_ended: bool) -> None:
+        """
+        Synchronize the native actions with packet admission.
+
+        Parameters
+        ----------
+        p_running : bool
+            Whether continuous play or a step budget is active.
+        p_ended : bool
+            Whether End has been requested.
+        """
+
+        # 1. Keep End available during natural exhaustion inspection.
+        self.running = p_running and not (self.exhausted or p_ended)
+        action = 'Pause' if self.running else 'Play'
+        self.toggle.setIcon(self._pause_icon if self.running else self._play_icon)
+        self.toggle.setText(action)
+        self.toggle.setToolTip(action)
+        self.toggle.setEnabled(not (p_ended or self.exhausted))
+        self.step.setEnabled(not (self.running or p_ended or self.exhausted))
+        self.end.setEnabled(not p_ended)
+        self.selector.setCurrentText(str(self.settings.step_size))
+
 
 # --------------------------------------------------------------------------------------------------
     def wait(self) -> None:
@@ -373,6 +525,7 @@ class _StreamControls:
 
         # 1. Keep the original processing stack suspended.
         self._loop.exec()
+
 
 # --------------------------------------------------------------------------------------------------
     def wake(self) -> None:

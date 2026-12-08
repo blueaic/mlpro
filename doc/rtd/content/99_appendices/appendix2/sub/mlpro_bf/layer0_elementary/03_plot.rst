@@ -3,7 +3,8 @@
 BF-PLOT - Plotting and Visualization
 ====================================
 
-See :ref:`DataPlotting` for backend selection, figure ownership, camera and live settings.
+See :ref:`DataPlotting` for backend selection, figure ownership, independent axes and grids,
+camera controls and per-owner settings persistence.
 
 .. image:: images/MLPro-BF-Plot_class_diagram.drawio.png
    :scale: 50%

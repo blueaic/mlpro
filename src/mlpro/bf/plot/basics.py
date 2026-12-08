@@ -78,18 +78,21 @@
 # -- 2025-10-22  3.5.1     DA       Bugfix in class Plottable
 # -- 2025-10-23  3.5.2     DA       Bugfix in Plottable._init_plot_2d(): disabled auto scale
 # -- 2025-10-24  3.6.0     DA       Class PlotSettings: new method create_legend(), rebuild_legend()
-# -- 2026-12-07  3.7.0     BA       Add figure refresh ceilings, local themes and native camera
+# -- 2026-12-07  3.7.0     DA       Add figure refresh ceilings, local themes and native camera
 # --                                - settings
+# -- 2026-12-08  3.8.0     DA       Persist plot settings and reconcile live bindings
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 3.7.0 (2026-12-07)
+Ver. 3.8.0 (2026-12-08)
 
 This module provides various classes related to data plotting.
 
 """
 
 # Python imports
+import atexit
+import json
 import os
 import sys
 from math import isfinite
@@ -105,7 +108,6 @@ from mlpro.bf.plot.backends import *
 from mlpro.bf.data import ConfigFile
 
 
-
 # Public API
 __all__ = ['Figure', 'PlotSettings', 'Plottable']
 
@@ -115,6 +117,11 @@ class Figure:
     pass
 
 
+
+
+
+# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 class Axes:
     pass
 
@@ -174,8 +181,10 @@ class PlotSettings(KWArgs):
         Automatic draws per figure per second. Zero disables the ceiling. Default is 25.
     p_dark_mode : bool, optional
         Use local dark colors when True. Default is False.
-    p_grid : bool, optional
-        Display axes grids. Default is True.
+    p_show_axes : bool, optional
+        Display coordinate axes, tick marks and labels. Default is True.
+    p_show_grids : bool, optional
+        Display grids independently of the axes. Default is True.
     p_3d_auto_rotate_azim, p_3d_auto_rotate_elev, p_3d_auto_rotate_roll : float, optional
         Native camera increments in degrees per automatic draw. All default to zero.
     p_3d_init_azim, p_3d_init_elev, p_3d_init_roll : float, optional
@@ -202,6 +211,26 @@ class PlotSettings(KWArgs):
 
     C_VALID_VIEWS = [C_VIEW_2D, C_VIEW_3D, C_VIEW_ND]
 
+    _editable_options = (
+        'dark_mode',
+        'show_axes',
+        'show_grids',
+        'force_fg',
+        'max_fps',
+        'step_rate',
+        'plot_horizon',
+        'view_3d_projection',
+        'view_3d_focal_length',
+        'view_3d_box_aspect',
+        'view_3d_depthshade',
+        'view_3d_auto_rotate',
+        'view_3d_auto_rotate_azim',
+        'view_3d_auto_rotate_elev',
+        'view_3d_auto_rotate_roll',
+        'step_size',
+        'wait_at_end',
+    )
+
 # --------------------------------------------------------------------------------------------------
     def __init__(
         self,
@@ -220,7 +249,8 @@ class PlotSettings(KWArgs):
         p_view_autoselect: bool = True,
         p_max_fps: float = 25.0,
         p_dark_mode: bool = False,
-        p_grid: bool = True,
+        p_show_axes: bool = True,
+        p_show_grids: bool = True,
         p_3d_auto_rotate_azim: float = 0.0,
         p_3d_auto_rotate_elev: float = 0.0,
         p_3d_auto_rotate_roll: float = 0.0,
@@ -240,9 +270,7 @@ class PlotSettings(KWArgs):
     ):
 
         if p_view not in self.C_VALID_VIEWS:
-            raise ParamError(
-                'p_view must be one of the PlotSettings views: 2D, 3D or ND.'
-            )
+            raise ParamError('p_view must be one of the PlotSettings views: 2D, 3D or ND.')
 
         super().__init__(**p_kwargs)
 
@@ -262,7 +290,8 @@ class PlotSettings(KWArgs):
             ('force_fg', p_force_fg),
             ('max_fps', p_max_fps),
             ('dark_mode', p_dark_mode),
-            ('grid', p_grid),
+            ('show_axes', p_show_axes),
+            ('show_grids', p_show_grids),
             ('view_3d_auto_rotate_azim', p_3d_auto_rotate_azim),
             ('view_3d_auto_rotate_elev', p_3d_auto_rotate_elev),
             ('view_3d_auto_rotate_roll', p_3d_auto_rotate_roll),
@@ -288,6 +317,7 @@ class PlotSettings(KWArgs):
         self._refresh_required: bool = False
         self._legend_title = None
         self._legend_kwargs = None
+        self._plot_config = None
 
         if (p_plot_horizon > 0) and (p_data_horizon > 0):
             self.plot_horizon = min(p_plot_horizon, p_data_horizon)
@@ -295,6 +325,7 @@ class PlotSettings(KWArgs):
         else:
             self.plot_horizon = p_plot_horizon
             self.data_horizon = p_data_horizon
+
 
 # --------------------------------------------------------------------------------------------------
     def _set_option(self, p_name: str, p_value: object) -> None:
@@ -319,6 +350,8 @@ class PlotSettings(KWArgs):
             case 'step_rate' | 'step_size' | 'plot_horizon':
                 valid = isinstance(p_value, Integral) and not isinstance(p_value, bool)
                 valid = valid and (p_name == 'plot_horizon' or p_value > 0)
+                if valid:
+                    p_value = int(p_value)
             case 'view_3d_projection':
                 valid = p_value in ('persp', 'ortho')
             case 'view_3d_box_aspect':
@@ -330,12 +363,13 @@ class PlotSettings(KWArgs):
                     )
                 )
                 if valid and p_value is not None:
-                    p_value = tuple(p_value)
+                    p_value = tuple(float(value) for value in p_value)
             case 'view_3d_depthshade':
                 valid = p_value is None or isinstance(p_value, bool)
             case (
                 'dark_mode'
-                | 'grid'
+                | 'show_axes'
+                | 'show_grids'
                 | 'force_fg'
                 | 'view_3d_auto_rotate'
                 | 'show_controls'
@@ -348,11 +382,80 @@ class PlotSettings(KWArgs):
                     valid = p_value >= 0
                 elif valid and p_name == 'view_3d_focal_length':
                     valid = p_value > 0
+                if valid:
+                    p_value = float(p_value)
 
         if not valid:
             raise ParamError(f'Invalid value for {p_name}: {p_value!r}')
 
         setattr(self, p_name, p_value)
+
+
+# --------------------------------------------------------------------------------------------------
+    def _restore_options(self, p_config: ConfigFile, p_identity: str) -> None:
+        """
+        Load each editable field once for this settings object.
+
+        Parameters
+        ----------
+        p_config : ConfigFile
+            Existing plot geometry configuration file.
+        p_identity : str
+            Stable settings-owner key within the script.
+        """
+
+        # 1. Bind persistence to the first settings owner for the life of this object.
+        if self._plot_config is not None:
+            return
+
+        self._plot_config = p_config, p_identity
+        try:
+            records = p_config.get(p_key='__mlpro_plot_settings__')
+            saved = records.get(p_identity, {})
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return
+
+        # 2. Invalid or missing fields leave construction and inherited values intact.
+        if not isinstance(saved, dict):
+            return
+
+        for name in self._editable_options:
+            if name in saved:
+                try:
+                    self._set_option(p_name=name, p_value=saved[name])
+                except (ParamError, OverflowError):
+                    continue
+
+
+# --------------------------------------------------------------------------------------------------
+    def _save_option(self, p_name: str) -> None:
+        """
+        Save one validated edit in the existing geometry JSON.
+
+        Parameters
+        ----------
+        p_name : str
+            Name of the edited field.
+        """
+
+        # 1. Preserve all unrelated geometry and settings records.
+        if self._plot_config is None or p_name not in self._editable_options:
+            return
+
+        config, identity = self._plot_config
+        try:
+            records = config.get(p_key='__mlpro_plot_settings__')
+        except (OSError, ValueError, KeyError, TypeError):
+            records = {}
+
+        if not isinstance(records, dict):
+            records = {}
+        record = records.get(identity)
+        if not isinstance(record, dict):
+            record = records[identity] = {}
+        record[p_name] = getattr(self, p_name)
+        config.set(p_key='__mlpro_plot_settings__', p_values=records)
+
 
 # --------------------------------------------------------------------------------------------------
     @staticmethod
@@ -374,6 +477,7 @@ class PlotSettings(KWArgs):
         # 1. Reject booleans despite their integer inheritance.
         return isinstance(p_value, Real) and not isinstance(p_value, bool) and isfinite(p_value)
 
+
 # --------------------------------------------------------------------------------------------------
     def register(self, p_plot_obj: type):
         """
@@ -388,6 +492,7 @@ class PlotSettings(KWArgs):
         self._registered_obj.pop(p_plot_obj, None)
         self._registered_obj[p_plot_obj] = None
         self._last_registered = p_plot_obj
+
 
 # --------------------------------------------------------------------------------------------------
     def unregister(self, p_plot_obj: type):
@@ -404,6 +509,7 @@ class PlotSettings(KWArgs):
 
         if self._last_registered == p_plot_obj:
             self._last_registered = next(reversed(self._registered_obj), None)
+
 
 # --------------------------------------------------------------------------------------------------
     def is_last_registered(self, p_plot_obj: type) -> bool:
@@ -427,6 +533,7 @@ class PlotSettings(KWArgs):
         except:
             return False
 
+
 # --------------------------------------------------------------------------------------------------
     def create_legend(self, p_title, **p_kwargs):
         """
@@ -444,6 +551,7 @@ class PlotSettings(KWArgs):
             self.axes.legend(title=p_title, **p_kwargs)
             self._legend_title = p_title
             self._legend_kwargs = p_kwargs.copy()
+
 
 # --------------------------------------------------------------------------------------------------
     def rebuild_legend(self):
@@ -465,6 +573,7 @@ class PlotSettings(KWArgs):
             self.axes.legend(
                 title=self._legend_title, handles=handles, labels=labels, **self._legend_kwargs
             )
+
 
 # --------------------------------------------------------------------------------------------------
     def copy(self):
@@ -489,7 +598,8 @@ class PlotSettings(KWArgs):
             p_view_autoselect=self.view_autoselect,
             p_max_fps=self.max_fps,
             p_dark_mode=self.dark_mode,
-            p_grid=self.grid,
+            p_show_axes=self.show_axes,
+            p_show_grids=self.show_grids,
             p_3d_auto_rotate_azim=self.view_3d_auto_rotate_azim,
             p_3d_auto_rotate_elev=self.view_3d_auto_rotate_elev,
             p_3d_auto_rotate_roll=self.view_3d_auto_rotate_roll,
@@ -557,6 +667,7 @@ class Plottable:
     C_PLOT_DEFAULT_VIEW: str = PlotSettings.C_VIEW_ND
     C_PLOT_DETAIL_LEVEL: int = 0
     C_PLOT_CONFIG_PATH: str = 'mlpro-plot-settings'
+    _plot_identity_counts = {}
 
 # --------------------------------------------------------------------------------------------------
     def __init__(self, p_visualize: bool = False):
@@ -604,6 +715,9 @@ class Plottable:
             + '.json'
         )
         self._cfg_key = None
+        self._plot_settings_identity = None
+        self._bound_plot = None
+
 
 # --------------------------------------------------------------------------------------------------
     def _import_plot_packages(self) -> bool:
@@ -645,9 +759,11 @@ class Plottable:
 
         return g_plot_packages_imported
 
+
 # --------------------------------------------------------------------------------------------------
     def get_plot_settings(self) -> PlotSettings:
         return self._plot_settings
+
 
 # --------------------------------------------------------------------------------------------------
     def set_plot_settings(self, p_plot_settings: PlotSettings):
@@ -677,6 +793,7 @@ class Plottable:
                 raise ImplementationError('Please check attribute C_PLOT_DEFAULT_VIEW')
 
         self._plot_step_counter = 0
+
 
 # --------------------------------------------------------------------------------------------------
     def init_plot(
@@ -710,11 +827,25 @@ class Plottable:
         except:
             self.plot_detail_level = self.C_PLOT_DETAIL_LEVEL
 
-        try:
-            if self._plot_initialized:
+        # Check the actual previous binding before accepting figure or axes reassignment.
+        if getattr(self, '_plot_initialized', False):
+            settings = p_plot_settings or self._plot_settings
+            if (
+                (p_figure is None or p_figure is self._figure)
+                and settings is self._plot_settings
+                and self._bound_plot[1] is settings.axes
+            ):
                 return
-        except:
-            self._plot_own_figure = False
+
+            previous_figure = self._figure
+            own_figure = self._plot_own_figure
+            if settings is not self._plot_settings and settings.axes is self._bound_plot[1]:
+                # The replacement explicitly adopts the existing axes.
+                previous_figure._mlpro_created_axes.discard(settings.axes)
+            Plottable.remove_plot(self, p_refresh=False)
+            if p_figure is None or p_figure is previous_figure:
+                p_figure = previous_figure
+                self._plot_own_figure = own_figure
 
         plt.ioff()
 
@@ -742,17 +873,22 @@ class Plottable:
         # 2.2 Plot settings per view
         self.set_plot_settings(p_plot_settings=p_plot_settings)
 
-        # 2.3 Setup the Matplotlib host figure if no one is provided as parameter
+        # 2.3 Restore editable settings before creating the window or styling axes.
+        if self._plot_backend.C_EDITABLE_SETTINGS:
+            self._restore_plot_options()
+
+        if p_figure is None and self._plot_settings.axes is not None:
+            p_figure = self._plot_settings.axes.figure
+
         if p_figure is None:
             self._init_figure(p_window_title=p_window_title)
             self._plot_own_figure = True
-        elif self._figure is not None:
-            if p_window_title is not None:
-                self._plot_backend.figure_set_title(p_figure=self._figure, p_title=p_window_title)
         else:
-            self._figure: Figure = p_figure
-
-        self._plot_settings.register(p_plot_obj=self)
+            self._figure = p_figure
+            if self._plot_own_figure:
+                self._plot_window = p_figure.canvas.manager.window
+                if p_window_title is not None:
+                    self._plot_backend.figure_set_title(p_figure=p_figure, p_title=p_window_title)
 
         # 3 Call of all initialization methods of the required views
         view = self._plot_settings.view
@@ -761,6 +897,7 @@ class Plottable:
         except KeyError:
             raise ParamError('Parameter p_plot_settings: wrong view "' + str(view) + '"')
 
+        existing_axes = set(self._figure.axes)
         plot_method(p_figure=self._figure, p_settings=self._plot_settings)
 
         if self._plot_settings.axes is None:
@@ -769,33 +906,38 @@ class Plottable:
             )
 
         # 4 Bind ownership and apply appearance before the initial draw.
-        self._bind_plot_settings()
+        self._bind_plot_settings(p_created_axes=self._plot_settings.axes not in existing_axes)
 
         # 5 In standalone mode: refresh figure
         if self._plot_own_figure:
             self._figure.canvas.draw()
-            self._figure.canvas.flush_events()
+            self._service_plot_events()
 
         # 6 Marker to ensure that initialization runs only once
         self._plot_initialized = True
         self._plot_first_time = True
 
+
 # --------------------------------------------------------------------------------------------------
     def get_visualization(self) -> bool:
         return self._visualize
+
 
 # --------------------------------------------------------------------------------------------------
     def set_plot_step_rate(self, p_step_rate: int):
         if p_step_rate > 0:
             self._plot_settings.step_rate = p_step_rate
 
+
 # --------------------------------------------------------------------------------------------------
     def get_plot_color(self):
         return self._plot_color
 
+
 # --------------------------------------------------------------------------------------------------
     def set_plot_color(self, p_color: str):
         self._plot_color = p_color
+
 
 # --------------------------------------------------------------------------------------------------
     def get_plot_detail_level(self) -> int:
@@ -804,6 +946,7 @@ class Plottable:
         except:
             self.assign_plot_detail_level(p_detail_level=self.C_PLOT_DETAIL_LEVEL)
             return self._plot_detail_level
+
 
 # --------------------------------------------------------------------------------------------------
     def assign_plot_detail_level(self, p_detail_level: int):
@@ -819,6 +962,33 @@ class Plottable:
         """
 
         self._plot_detail_level = max(0, p_detail_level)
+
+
+# --------------------------------------------------------------------------------------------------
+    def _restore_plot_options(self) -> None:
+        """
+        Resolve a stable owner identity and restore its settings before initialization.
+        """
+
+        # 1. Use workflow ownership and task binding order when available.
+        if self._plot_settings_identity is None:
+            plot_type = type(self)
+            name = getattr(self, '_plot_supplied_name', None)
+            parent = getattr(self, '_plot_config_parent', None)
+            position = getattr(self, '_plot_config_position', None)
+            if position is None:
+                key = (self._cfg_file._fname, plot_type.__module__, plot_type.__qualname__, name)
+                position = self._plot_identity_counts.get(key, 0)
+                self._plot_identity_counts[key] = position + 1
+            self._plot_settings_identity = json.dumps(
+                [parent, plot_type.__module__, plot_type.__qualname__, name, position]
+            )
+
+        # 2. Each settings object uses the identity of the first plot that restored it.
+        self._plot_settings._restore_options(
+            p_config=self._cfg_file, p_identity=self._plot_settings_identity
+        )
+
 
 # --------------------------------------------------------------------------------------------------
     def _init_figure(self, p_window_title: str = None):
@@ -854,19 +1024,18 @@ class Plottable:
         # 7 Bring window on top
         self.force_fg()
 
-        # 8 Force storing the window geometry at program termination
-        self._plot_backend.figure_atexit(p_figure=self._figure, p_fct=self._store_window_geometry)
 
 # --------------------------------------------------------------------------------------------------
-    def _store_window_geometry(self):
-        if self._plot_window is None:
-            return
+    def _store_window_geometry(self) -> None:
+        """
+        Store the geometry of the active window if it has a managed geometry record.
+        """
 
-        try:
-            geometry = self._plot_backend.figure_get_geometry(p_figure=self._figure)
-            self._cfg_file.set(p_key=self._cfg_key, p_values=geometry)
-        except:
-            pass
+        # 1. The figure callback survives a host change without retaining the former host.
+        callback = getattr(self._figure, '_mlpro_geometry_callback', None)
+        if callback is not None:
+            callback()
+
 
 # --------------------------------------------------------------------------------------------------
     def _recover_window_geometry(self):
@@ -879,6 +1048,7 @@ class Plottable:
 
         # 2 Set geometry
         self._plot_backend.figure_set_geometry(p_figure=self._figure, p_geometry=geometry)
+
 
 # --------------------------------------------------------------------------------------------------
     def force_fg(self):
@@ -896,6 +1066,7 @@ class Plottable:
         # 2 Call internal custom method
         self._plot_backend.figure_force_foreground(p_figure=self._figure)
 
+
 # --------------------------------------------------------------------------------------------------
     def refresh_plot(self):
         """
@@ -906,25 +1077,24 @@ class Plottable:
         if not self.get_visualization():
             return
 
-
         # 2. Maintain the existing step-rate counter.
         self._plot_settings._plot_step_counter = mod(
             self._plot_settings._plot_step_counter + 1, self._plot_settings.step_rate
         )
 
-
         # 3. Check demand and the ceiling for this figure before changing its camera.
         settings = self._plot_settings
+        figure = self._figure
         if settings._plot_step_counter != 0 or not settings._refresh_required:
+            if self._plot_backend.on_gui_thread():
+                self._service_plot_events()
             return
 
-        figure = self._figure
         ceiling = figure._mlpro_settings.max_fps
         if ceiling and figure._mlpro_last_draw is not None:
             if monotonic() < figure._mlpro_last_draw + 1 / ceiling:
-                figure.canvas.flush_events()
+                self._service_plot_events()
                 return
-
 
         # 4. Advance each axes once and render in the established draw/flush order.
         for axes, owner in figure._mlpro_axes.items():
@@ -946,6 +1116,7 @@ class Plottable:
             plot.get_plot_settings()._refresh_required = False
         settings._refresh_required = False
 
+
 # --------------------------------------------------------------------------------------------------
     def _refresh_plot(self):
         """
@@ -956,39 +1127,173 @@ class Plottable:
         # 1. Timestamp the render itself before servicing pending GUI events.
         self._figure.canvas.draw()
         self._figure._mlpro_last_draw = monotonic()
-        self._figure.canvas.flush_events()
+        self._service_plot_events()
+
 
 # --------------------------------------------------------------------------------------------------
-    def _bind_plot_settings(self) -> None:
+    def _service_plot_events(self) -> None:
+        """
+        Service events and record that the figure was serviced at this packet boundary.
+        """
+
+        # 1. Mark service before native callbacks can admit another packet.
+        figure = self._figure
+        figure._mlpro_event_services += 1
+        figure.canvas.flush_events()
+
+
+# --------------------------------------------------------------------------------------------------
+    def _bind_plot_settings(self, p_created_axes: bool = False) -> None:
         """
         Bind figure-wide and axes-wide settings and enable available editing.
+
+        Parameters
+        ----------
+        p_created_axes : bool, optional
+            Whether this initialization created the axes.
         """
 
-        # 1. Retain the figure host's settings, or the first external binding.
+        # 1. Establish the figure records and remember the actual axes and settings.
         figure = self._figure
         settings = self._plot_settings
-        if not hasattr(figure, '_mlpro_settings'):
-            figure._mlpro_settings = settings
+        if not hasattr(figure, '_mlpro_plots'):
+            figure._mlpro_settings = None
             figure._mlpro_last_draw = None
+            figure._mlpro_event_services = 0
             figure._mlpro_axes = {}
             figure._mlpro_plots = {}
+            figure._mlpro_created_axes = set()
             self._plot_backend.add_settings_menu(p_figure=figure, p_plots=figure._mlpro_plots)
-        if self._plot_own_figure:
-            figure._mlpro_settings = settings
 
-        if figure._mlpro_settings is settings:
-            figure.set_facecolor('#202124' if settings.dark_mode else 'white')
+        if p_created_axes:
+            figure._mlpro_created_axes.add(settings.axes)
+        self._bound_plot = settings, settings.axes
+        figure._mlpro_plots[self] = self._bound_plot
+        settings.register(p_plot_obj=self)
+
+        # 2. Install a window-owned callback that can outlive an individual plot.
+        if self._plot_own_figure and not hasattr(figure, '_mlpro_geometry_callback'):
+            backend, config, key = self._plot_backend, self._cfg_file, self._cfg_key
+
+            def store_geometry():
+                try:
+                    geometry = backend.figure_get_geometry(p_figure=figure)
+                    config.set(p_key=key, p_values=geometry)
+                except (AttributeError, RuntimeError, TypeError, ValueError):
+                    pass
+
+            figure._mlpro_geometry_callback = store_geometry
+            backend.figure_atexit(p_figure=figure, p_fct=store_geometry)
+
+        self._update_plot_owners(p_figure=figure)
 
 
-        # 2. Associate each axes with its first plotting owner.
-        for axes in tuple(figure._mlpro_axes):
-            if axes not in figure.axes:
-                del figure._mlpro_axes[axes]
-        figure._mlpro_axes.setdefault(settings.axes, self)
-        figure._mlpro_plots[self] = None
+# --------------------------------------------------------------------------------------------------
+    def _update_plot_owners(self, p_figure: Figure) -> None:
+        """
+        Reconcile axes ownership and the live figure host after a binding change.
 
-        if figure._mlpro_axes[settings.axes] is self:
-            self._apply_axes_settings()
+        Parameters
+        ----------
+        p_figure : Figure
+            Figure whose live bindings determine ownership.
+        """
+
+        # 1. The first surviving binding owns each axes.
+        old_owners = p_figure._mlpro_axes
+        owners = {}
+        bindings = p_figure._mlpro_plots
+        for plot, (_, axes) in bindings.items():
+            owners.setdefault(axes, plot)
+        p_figure._mlpro_axes = owners
+
+        # 2. Prefer the actual window host, falling back to the first external binding.
+        host = next((plot for plot in bindings if plot._plot_own_figure), None)
+        if host is None:
+            host = next(iter(bindings), None)
+        settings = bindings[host][0] if host is not None else None
+        if settings is not p_figure._mlpro_settings:
+            p_figure._mlpro_settings = settings
+            if settings is not None:
+                p_figure.set_facecolor('#202124' if settings.dark_mode else 'white')
+                if self._plot_backend.C_EDITABLE_SETTINGS:
+                    self._plot_backend.set_foreground(
+                        p_figure=p_figure, p_enabled=settings.force_fg
+                    )
+
+        # 3. Apply appearance when ownership moves, leaving surviving artists in place.
+        for axes, plot in owners.items():
+            previous = old_owners.get(axes)
+            if previous is not plot:
+                plot._apply_axes_settings()
+                if previous is not None:
+                    for artist_plot, (_, bound_axes) in bindings.items():
+                        if bound_axes is axes:
+                            artist_plot._on_plot_option_changed(p_name='dark_mode')
+
+
+# --------------------------------------------------------------------------------------------------
+    @staticmethod
+    def _set_axes_visibility(p_axes: Axes, p_visible: bool) -> None:
+        """
+        Toggle native decorations while retaining independent grid rendering.
+
+        Parameters
+        ----------
+        p_axes : Axes
+            Matplotlib axes to decorate.
+        p_visible : bool
+            Whether to restore the prior tick, label and spine settings.
+        """
+
+        # 1. Restore the exact decoration state recorded by the preceding hide operation.
+        hidden = getattr(p_axes, '_mlpro_hidden_decorations', None)
+        if p_visible:
+            if hidden is None:
+                return
+            artists, ticks = hidden
+            for artist, visible in artists:
+                artist.set_visible(visible)
+            for axis, options in ticks:
+                if axis.axes.name == '3d':
+                    axis.set_ticks_position(options[0])
+                    axis.set_label_position(options[1])
+                else:
+                    for which, original in options.items():
+                        axis.set_tick_params(which=which, **original)
+            del p_axes._mlpro_hidden_decorations
+            return
+
+        if hidden is not None:
+            return
+
+        # 2. Keep axis objects active so both 2D and 3D grids still draw independently.
+        artists, ticks = [], []
+        if p_axes.name == '3d':
+            for axis in (p_axes.xaxis, p_axes.yaxis, p_axes.zaxis):
+                ticks.append((axis, (axis.get_ticks_position(), axis.get_label_position())))
+                axis.set_ticks_position('none')
+                axis.set_label_position('none')
+        else:
+            decorations = list(p_axes.spines.values())
+            for axis, sides in (
+                (p_axes.xaxis, ('bottom', 'top')),
+                (p_axes.yaxis, ('left', 'right')),
+            ):
+                decorations.extend((axis.label, axis.get_offset_text()))
+                names = (*sides, *(f'label{side}' for side in sides))
+                original = {}
+                for which in ('major', 'minor'):
+                    entries = axis.get_tick_params(which=which)
+                    original[which] = {name: entries[name] for name in names}
+                    axis.set_tick_params(which=which, **dict.fromkeys(names, False))
+                ticks.append((axis, original))
+            for artist in decorations:
+                artists.append((artist, artist.get_visible()))
+                artist.set_visible(False)
+
+        p_axes._mlpro_hidden_decorations = artists, ticks
+
 
 # --------------------------------------------------------------------------------------------------
     def _apply_axes_settings(self, p_name: str | None = None) -> None:
@@ -1027,19 +1332,21 @@ class Plottable:
                         (0.18, 0.19, 0.21, 0.9) if settings.dark_mode else (0.95, 0.95, 0.95, 0.5)
                     )
 
-        if p_name in (None, 'grid', 'dark_mode'):
+        if p_name in (None, 'show_axes'):
+            self._set_axes_visibility(p_axes=axes, p_visible=settings.show_axes)
+
+        if p_name in (None, 'show_grids', 'dark_mode'):
             if axes.name == '3d':
-                axes.grid(visible=settings.grid)
+                axes.grid(visible=settings.show_grids)
             else:
                 axes.grid(
-                    visible=settings.grid,
+                    visible=settings.show_grids,
                     **(
                         {'color': '#505256' if settings.dark_mode else '#d3d3d3'}
-                        if settings.grid
+                        if settings.show_grids
                         else {}
                     ),
                 )
-
 
         # 2. Apply only the changed native 3D option to preserve interactive navigation.
         if axes.name == '3d':
@@ -1056,6 +1363,7 @@ class Plottable:
                 axes.set_box_aspect(aspect=settings.view_3d_box_aspect)
             if p_name == 'view_3d_depthshade':
                 self._apply_depthshade(p_axes=axes, p_value=settings.view_3d_depthshade)
+
 
 # --------------------------------------------------------------------------------------------------
     @staticmethod
@@ -1085,6 +1393,7 @@ class Plottable:
                 if artist.get_depthshade() != p_value:
                     artist.set_depthshade(p_value)
 
+
 # --------------------------------------------------------------------------------------------------
     def _edit_plot_option(self, p_name: str, p_value: object) -> None:
         """
@@ -1101,6 +1410,7 @@ class Plottable:
         # 1. Update the shared configuration before touching figures.
         settings = self._plot_settings
         settings._set_option(p_name=p_name, p_value=p_value)
+        settings._save_option(p_name=p_name)
         figures = {plot._figure for plot in settings._registered_obj}
         if p_name in (
             'max_fps',
@@ -1113,7 +1423,6 @@ class Plottable:
             'view_3d_auto_rotate_roll',
         ):
             return
-
 
         # 2. Update the affected figure, axes and data artists on the GUI thread.
         for figure in figures:
@@ -1139,6 +1448,7 @@ class Plottable:
             if p_name != 'force_fg':
                 figure.canvas.draw_idle()
 
+
 # --------------------------------------------------------------------------------------------------
     def _on_plot_option_changed(self, p_name: str) -> None:
         """
@@ -1152,6 +1462,7 @@ class Plottable:
 
         # 1. Subclasses can update data they own without ingesting another packet.
         pass
+
 
 # --------------------------------------------------------------------------------------------------
     def _init_plot_2d(self, p_figure: Figure, p_settings: PlotSettings):
@@ -1176,6 +1487,7 @@ class Plottable:
             )
 
         # p_settings.axes.set_autoscale_on(True)
+
 
 # --------------------------------------------------------------------------------------------------
     def _init_plot_3d(self, p_figure: Figure, p_settings: PlotSettings):
@@ -1206,6 +1518,7 @@ class Plottable:
 
         # p_settings.axes.set_autoscale_on(True)
 
+
 # --------------------------------------------------------------------------------------------------
     def _init_plot_nd(self, p_figure: Figure, p_settings: PlotSettings):
         """
@@ -1227,6 +1540,7 @@ class Plottable:
             p_settings.axes = p_figure.add_subplot(
                 p_settings.pos_y, p_settings.pos_x, p_settings.id
             )
+
 
 # --------------------------------------------------------------------------------------------------
     def update_plot(self, **p_kwargs):
@@ -1267,6 +1581,7 @@ class Plottable:
         if self._plot_settings.is_last_registered(p_plot_obj=self):
             self.refresh_plot()
 
+
 # --------------------------------------------------------------------------------------------------
     def _update_plot_2d(self, p_settings: PlotSettings, **p_kwargs) -> bool:
         """
@@ -1287,6 +1602,7 @@ class Plottable:
         """
 
         return False
+
 
 # --------------------------------------------------------------------------------------------------
     def _update_plot_3d(self, p_settings: PlotSettings, **p_kwargs) -> bool:
@@ -1309,6 +1625,7 @@ class Plottable:
 
         return False
 
+
 # --------------------------------------------------------------------------------------------------
     def _update_plot_nd(self, p_settings: PlotSettings, **p_kwargs) -> bool:
         """
@@ -1330,36 +1647,91 @@ class Plottable:
 
         return False
 
+
 # --------------------------------------------------------------------------------------------------
     def remove_plot(self, p_refresh: bool = True):
-        """ "
-        Removes the plot and optionally refreshes the display.
+        """
+        Remove this plot's artists and release its figure and settings binding.
 
         Parameters
         ----------
-        p_refresh : bool = True
-            On True the display is refreshed after removal
+        p_refresh : bool, optional
+            Redraw surviving bindings after removal. The default is True.
         """
 
-        # 1 Plot functionality turned on?
-        if not self.get_visualization():
+        # 1. Keep repeated removal harmless and save the active window's geometry.
+        if getattr(self, '_bound_plot', None) is None:
             return
 
-        # 2 Store window geometry in the local config file
         self._store_window_geometry()
+        figure = self._figure
+        settings, axes = self._bound_plot
+        self._plot_methods[settings.view][2]()
 
-        # 3 Call _remove_plot method of current view
-        view = self._plot_settings.view
-        self._plot_methods[view][2]()
+        # 2. Drop stale figure and settings references before promoting surviving owners.
+        self._unbind_plot_settings()
+        if p_refresh and getattr(figure, '_mlpro_plots', None):
+            survivor = next(reversed(figure._mlpro_plots))
+            survivor.get_plot_settings()._refresh_required = True
+            survivor.refresh_plot()
 
-        # 4 Optionally refresh
-        if p_refresh:
-            self.refresh_plot()
-
-        # 5 Clear internal plot parameters
-        self._plot_settings.unregister(p_plot_obj=self)
-        self._figure._mlpro_plots.pop(self, None)
+        self._figure = None
+        self._plot_window = None
+        self._plot_own_figure = False
+        self._plot_initialized = False
         self._plot_first_time = True
+
+
+# --------------------------------------------------------------------------------------------------
+    def _unbind_plot_settings(self, p_rebind: bool = False) -> None:
+        """
+        Detach the actual binding recorded at initialization.
+
+        Parameters
+        ----------
+        p_rebind : bool, optional
+            Keep figure callbacks and the toolbar during an in-place view change.
+        """
+
+        # 1. Close only this plot's editor and release an attached master toolbar.
+        figure = self._figure
+        settings, axes = self._bound_plot
+        backend = self._plot_backend
+        if backend.C_EDITABLE_SETTINGS:
+            backend.close_settings(p_figure=figure, p_plot=self)
+            controls = getattr(self, '_controls', None)
+            if not p_rebind and controls is not None and controls.settings is settings:
+                backend.remove_stream_controls(p_figure=figure)
+                self._controls = None
+
+        # 2. Keep explicit axes and artists that are still used by other bindings.
+        settings.unregister(p_plot_obj=self)
+        del figure._mlpro_plots[self]
+        self._bound_plot = None
+        if not any(bound_axes is axes for _, bound_axes in figure._mlpro_plots.values()):
+            self._set_axes_visibility(p_axes=axes, p_visible=True)
+            if axes in figure._mlpro_created_axes:
+                figure._mlpro_created_axes.remove(axes)
+                if axes in figure.axes and not axes.has_data():
+                    axes.remove()
+                    if settings.axes is axes:
+                        settings.axes = None
+
+        if p_rebind:
+            return
+
+        self._update_plot_owners(p_figure=figure)
+
+        # 3. Remove window callbacks when no plot remains attached.
+        if not figure._mlpro_plots:
+            if backend.C_EDITABLE_SETTINGS:
+                backend.remove_settings_menu(p_figure=figure)
+            callback = getattr(figure, '_mlpro_geometry_callback', None)
+            if callback is not None:
+                atexit.unregister(callback)
+                del figure._mlpro_geometry_callback
+            del figure._mlpro_plots
+
 
 # --------------------------------------------------------------------------------------------------
     def _remove_plot_2d(self):
@@ -1369,6 +1741,7 @@ class Plottable:
 
         pass
 
+
 # --------------------------------------------------------------------------------------------------
     def _remove_plot_3d(self):
         """
@@ -1376,6 +1749,7 @@ class Plottable:
         """
 
         pass
+
 
 # --------------------------------------------------------------------------------------------------
     def _remove_plot_nd(self):

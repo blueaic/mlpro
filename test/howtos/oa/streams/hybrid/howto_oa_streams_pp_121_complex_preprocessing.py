@@ -10,7 +10,7 @@
 # -- 2024-05-12  1.2.0     DA       Event-based adaption Window->BoundaryDetector added
 # -- 2024-07-19  1.2.1     SY       Refactoring due to method Deriver._prepare_derivation()
 # -- 2024-12-09  1.2.2     DA       Bugfix
-# -- 2026-12-07  1.3.0     BA       Use the native workflow controls for the preprocessing example
+# -- 2026-12-07  1.3.0     DA       Use the native workflow controls for the preprocessing example
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -61,6 +61,7 @@ class MyScenario(OAStreamScenario):
     """
 
     C_NAME = 'Demo Complex Preprocessing'
+
 
 # --------------------------------------------------------------------------------------------------
     def _setup(self, p_mode, p_ada: bool, p_visualize: bool, p_logging):

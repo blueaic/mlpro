@@ -3,7 +3,8 @@
 BF-STREAMS - Stream processing
 ==============================
 
-See :ref:`target_bf_streams_processing_01` for the singleton control-packet contract and EOS.
+See :ref:`target_bf_streams_processing_01` for the immutable singleton control contract,
+the control hook, data-plot bypass and natural exhaustion.
 
 .. image:: images/MLPro-BF-Streams_class_diagram.drawio.png
    :scale: 50%

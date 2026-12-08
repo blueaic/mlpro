@@ -40,7 +40,7 @@
 # -- 2026-10-08  1.6.0     DA       Class OAStreamTask: optimization of adaptation
 # --                                - removed logging
 # --                                - removed expensive try/except statements
-# -- 2026-12-07  1.7.0     BA       Inherit helper plot initialization from the common stream
+# -- 2026-12-07  1.7.0     DA       Inherit helper plot initialization from the common stream
 # --                                - workflow
 # --------------------------------------------------------------------------------------------------
 
@@ -68,7 +68,6 @@ from mlpro.bf.streams import (
 )
 from mlpro.bf.math.normalizers import Normalizer
 from mlpro.bf.ml import AdaptationType, Adaptation, Model, AWorkflow
-
 
 
 # Public API
@@ -229,6 +228,7 @@ class OAStreamTask(StreamTask, Model):
             **p_kwargs,
         )
 
+
 # --------------------------------------------------------------------------------------------------
     def _set_adapted(
         self,
@@ -271,6 +271,7 @@ class OAStreamTask(StreamTask, Model):
             p_num_inst=p_num_inst,
             **p_kwargs,
         )
+
 
 # --------------------------------------------------------------------------------------------------
     def adapt(self, p_instances: InstDict) -> bool:
@@ -360,6 +361,7 @@ class OAStreamTask(StreamTask, Model):
             self._set_adapted(p_adapted=False)
             return False
 
+
 # --------------------------------------------------------------------------------------------------
     def _adapt_pre(self) -> OAStreamAdaptationType:
         """
@@ -372,6 +374,7 @@ class OAStreamTask(StreamTask, Model):
         """
 
         return OAStreamAdaptationType.NONE
+
 
 # --------------------------------------------------------------------------------------------------
     def _adapt(self, p_instance_new: Instance) -> bool:
@@ -390,6 +393,7 @@ class OAStreamTask(StreamTask, Model):
         """
 
         pass
+
 
 # --------------------------------------------------------------------------------------------------
     def _adapt_reverse(self, p_instance_del: Instance) -> bool:
@@ -410,6 +414,7 @@ class OAStreamTask(StreamTask, Model):
 
         pass
 
+
 # --------------------------------------------------------------------------------------------------
     def _adapt_post(self) -> OAStreamAdaptationType:
         """
@@ -422,6 +427,7 @@ class OAStreamTask(StreamTask, Model):
         """
 
         return OAStreamAdaptationType.NONE
+
 
 # --------------------------------------------------------------------------------------------------
     def _renormalize(self, p_normalizer: Normalizer):
@@ -437,6 +443,7 @@ class OAStreamTask(StreamTask, Model):
         """
 
         pass
+
 
 # --------------------------------------------------------------------------------------------------
     def renormalize_on_event(self, p_event_id: EventId, p_event_object: Event):
@@ -529,9 +536,11 @@ class OAStreamWorkflow(StreamWorkflow, AWorkflow):
             **p_kwargs,
         )
 
+
 # --------------------------------------------------------------------------------------------------
     def add_task(self, p_task: StreamTask, p_pred_tasks: list = None):
         AWorkflow.add_task(self, p_task=p_task, p_pred_tasks=p_pred_tasks)
+
 
 # --------------------------------------------------------------------------------------------------
     def remove_plot(self, p_refresh=True):
@@ -589,6 +598,7 @@ class OAStreamScenario(StreamScenario):
             **p_kwargs,
         )
 
+
 # --------------------------------------------------------------------------------------------------
     def setup(self, **p_kwargs):
         """
@@ -610,6 +620,7 @@ class OAStreamScenario(StreamScenario):
         )
 
         self._workflow.get_so().assign_stream(p_stream=self._stream)
+
 
 # --------------------------------------------------------------------------------------------------
     def _setup(self, p_mode, p_ada: bool, p_visualize: bool, p_logging, **p_kwargs):

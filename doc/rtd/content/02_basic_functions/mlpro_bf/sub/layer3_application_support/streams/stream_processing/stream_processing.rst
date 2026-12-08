@@ -41,11 +41,13 @@ A custom task usually only needs to specialize ``_run()``:
 **Control instances.** :class:`~mlpro.bf.streams.basics.InstanceControl` subclasses carry in-band
 messages. Send each control in its own singleton packet, for example
 ``workflow.run(p_instances={message.id: (InstTypeNew, message)})``.
-A task inspects the first entry and passes a control to
+Controls are immutable messages. :meth:`~mlpro.bf.streams.basics.InstanceControl.copy` returns the
+same object. The scheduled task wrapper inspects the first entry and passes a control to
 :meth:`~mlpro.bf.streams.basics.StreamTask._process_ctrl_instance`. The default hook does nothing.
-The original instance continues through the normal successor routes, including joins. Controls
-bypass ordinary processing, duplication, adaptation and data plotting. A control packet works
-with or without visualization. Do not mix controls with observations.
+The task publishes the original instance before completion, and it continues through the same
+successor routes, including joins. Controls bypass ordinary processing, adaptation, view selection
+and data plotting. This contract works with or without visualization. Do not mix controls with
+observations.
 
 Stream workflows
 ----------------
@@ -78,12 +80,14 @@ When an external instance dictionary starts a new workflow cycle, the workflow r
 **Interactive execution.** A visual workflow running synchronously on the GUI thread with a
 usable Qt master toolbar opens paused. Select ``p_range_max=Range.C_RANGE_NONE`` when constructing
 the workflow for this mode. Arrange the master, task and helper windows before selecting
-**Play** or **Step Forward**. One step admits one complete call to
+the **Play/Pause** toolbar action or **Step Forward**. One step admits one complete call to
 :meth:`~mlpro.bf.streams.basics.StreamWorkflow.run` and counts it after the successors finish.
 A batch counts as one packet even when tasks add or remove instances. The selector offers 1,
 10, 100 and 1000 and accepts a positive integer. An edit changes the budget for the next Step
-request. Pause takes effect before the next dispatch. End wakes a paused workflow, finishes
-any admitted packet and terminates the scenario at its regular boundary.
+request and is restored on restart. The native Play/Pause action displays the action available
+in the current state. Step Forward is available while paused. Pause applies before the next
+dispatch. End wakes a paused workflow, finishes any admitted packet and terminates the scenario at
+its regular boundary.
 
 The same GUI-thread commands are available through
 :meth:`~mlpro.bf.streams.basics.StreamWorkflow.play`,

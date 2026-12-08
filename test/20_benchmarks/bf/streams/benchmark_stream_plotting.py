@@ -1,15 +1,16 @@
 # --------------------------------------------------------------------------------------------------
 # -- Project : MLPro - The integrative middleware framework for standardized machine learning
-# -- Package : test.20_benchmarks
+# -- Package : test.20_benchmarks.bf.streams
 # -- Module  : benchmark_stream_plotting.py
 # --------------------------------------------------------------------------------------------------
 # -- History :
 # -- yyyy-mm-dd  Ver.      Auth.    Description
-# -- 2026-12-07  1.0.0     BA       Compare synchronous stream plotting and packet admission
+# -- 2026-12-07  1.0.0     DA       Compare synchronous stream plotting and packet admission
+# -- 2026-12-08  1.1.0     DA       Measure sustained multi-task streams and per-figure refresh
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 1.0.0 (2026-12-07)
+Ver. 1.1.0 (2026-12-08)
 
 Compare synchronous stream plotting on identical seeded packets and a shared display.
 
@@ -32,7 +33,6 @@ from tempfile import TemporaryDirectory
 from time import perf_counter
 
 
-
 # Public API
 __all__ = []
 
@@ -40,6 +40,8 @@ __all__ = []
 BASELINE = 'aa84ffc2a8fa01e58c003f50d994f509e867ed2a'
 SEED = 514
 PACKETS = 24
+SUSTAINED_PACKETS = 384
+SUSTAINED_TASKS = 4
 REPETITIONS = 3
 HEADLESS_PACKETS = 8000
 
@@ -81,7 +83,9 @@ def run_variant(p_variant: str, p_workload: str) -> dict:
     headless = p_workload == 'headless'
     framework, view, placement = ('BF', '2D', 'separate') if headless else p_workload.split('/')
     dimensions = {'2D': 2, '3D': 3, 'ND': 5}[view]
-    packet_count = HEADLESS_PACKETS if headless else PACKETS
+    sustained = placement == 'mixed'
+    packet_count = HEADLESS_PACKETS if headless else SUSTAINED_PACKETS if sustained else PACKETS
+    task_count = SUSTAINED_TASKS if sustained else 1
     data = np.random.default_rng(seed=SEED).normal(size=(packet_count, 2, dimensions))
     space = ESpace()
     for index in range(dimensions):
@@ -141,19 +145,29 @@ def run_variant(p_variant: str, p_workload: str) -> dict:
         workflow = workflow_type(
             p_range_max=Range.C_RANGE_NONE, p_visualize=not headless, p_logging=Log.C_LOG_NOTHING
         )
-        task = Probe(p_name='Probe', p_visualize=not headless, p_logging=Log.C_LOG_NOTHING)
-        workflow.add_task(p_task=task)
+        tasks = []
+        for index in range(task_count):
+            task = Probe(
+                p_name=f'Probe {index}', p_visualize=not headless, p_logging=Log.C_LOG_NOTHING
+            )
+            if sustained:
+                task.C_PLOT_STANDALONE = index == 0
+            predecessors = tasks[:1] if sustained and index % 2 else None
+            workflow.add_task(p_task=task, p_pred_tasks=predecessors)
+            tasks.append(task)
+        plots = (workflow, *tasks)
         draw_times = []
         flush_times = []
         artist_times = []
         draw_intervals = []
+        figure_draws = []
         if not headless:
             options = {}
             if p_variant not in ('baseline', 'reuse'):
                 options = {
                     'p_show_controls': False,
                     'p_max_fps': 25.0 if p_variant == 'limited' else 0.0,
-                    'p_grid': view != '2D',
+                    'p_show_grids': view != '2D',
                 }
 
             settings = PlotSettings(
@@ -171,12 +185,13 @@ def run_variant(p_variant: str, p_workload: str) -> dict:
 
                 return measure
 
-            def time_draw(p_draw):
+            def time_draw(p_draw, p_draw_starts):
                 last_draw = None
 
                 def draw(*p_args, **p_kwargs):
                     nonlocal last_draw
                     started = perf_counter()
+                    p_draw_starts.append(started)
                     result = p_draw(*p_args, **p_kwargs)
                     finished = perf_counter()
                     draw_times.append(finished - started)
@@ -187,17 +202,19 @@ def run_variant(p_variant: str, p_workload: str) -> dict:
 
                 return draw
 
-            figures = {workflow._figure, task._figure}
+            figures = {plot._figure for plot in plots}
             for offset, figure in enumerate(sorted(figures, key=lambda figure: figure.number)):
                 window = figure.canvas.manager.window
                 window.setGeometry(32 + offset * 640, 32, 620, 480)
                 figure.canvas.draw()
                 figure.canvas.flush_events()
-                figure.canvas.draw = time_draw(p_draw=figure.canvas.draw)
+                draw_starts = []
+                figure_draws.append(draw_starts)
+                figure.canvas.draw = time_draw(p_draw=figure.canvas.draw, p_draw_starts=draw_starts)
                 figure.canvas.flush_events = timed(
                     p_method=figure.canvas.flush_events, p_samples=flush_times
                 )
-            for plot in (workflow, task):
+            for plot in plots:
                 plot_kind = plot.get_plot_settings().view
                 init, update, remove = plot._plot_methods[plot_kind]
                 plot._plot_methods[plot_kind] = (
@@ -206,31 +223,29 @@ def run_variant(p_variant: str, p_workload: str) -> dict:
                     remove,
                 )
 
-
         # 2. Measure dispatch through successor completion on the complete packets.
         started = perf_counter()
         for packet in packet_list:
             workflow.run(p_instances=packet)
         elapsed = perf_counter() - started
-        assert task.observed == tuple(map(tuple, data[-1]))
+        assert all(task.observed == tuple(map(tuple, data[-1])) for task in tasks)
         if p_variant == 'limited':
             assert all(interval >= 0.04 for interval in draw_intervals)
-        signature = {'packet': task.observed}
+        signature = {'packets': [task.observed for task in tasks]}
         if not headless:
-            signature['ids'] = [workflow._plot_inst_ids, task._plot_inst_ids]
+            signature['ids'] = [plot._plot_inst_ids for plot in plots]
             signature['limits'] = [
                 [axes.get_xlim(), axes.get_ylim()] + ([axes.get_zlim()] if view == '3D' else [])
-                for axes in (workflow.get_plot_settings().axes, task.get_plot_settings().axes)
+                for axes in (plot.get_plot_settings().axes for plot in plots)
             ]
             if view == '3D':
                 signature['artists'] = [
                     [list(channel) for channel in plot._plot_3d_plot.get_data_3d()]
-                    for plot in (workflow, task)
+                    for plot in plots
                 ]
             elif view == '2D':
                 signature['artists'] = [
-                    [list(channel) for channel in plot._plot_2d_plot.get_data()]
-                    for plot in (workflow, task)
+                    [list(channel) for channel in plot._plot_2d_plot.get_data()] for plot in plots
                 ]
             else:
                 signature['artists'] = [
@@ -238,7 +253,7 @@ def run_variant(p_variant: str, p_workload: str) -> dict:
                         [list(channel) for channel in pair[1].get_data()]
                         for pair in plot._plot_nd_plots
                     ]
-                    for plot in (workflow, task)
+                    for plot in plots
                 ]
             plt.close('all')
 
@@ -253,7 +268,24 @@ def run_variant(p_variant: str, p_workload: str) -> dict:
                 'packets_per_s': packet_count / elapsed,
                 'instances_per_s': packet_count * 2 / elapsed,
                 'draws_per_s': len(draw_times) / elapsed,
+                'mean_draw_s': sum(draw_times) / len(draw_times) if draw_times else None,
+                'seconds_per_packet': elapsed / packet_count,
                 'shortest_same_figure_interval_s': min(draw_intervals, default=None),
+                **{
+                    f'figure_{index}_draws': len(starts)
+                    for index, starts in enumerate(figure_draws, 1)
+                },
+                **{
+                    f'figure_{index}_fps': len(starts) / elapsed
+                    for index, starts in enumerate(figure_draws, 1)
+                },
+                **{
+                    f'figure_{index}_between_draws_fps': (len(starts) - 1)
+                    / (starts[-1] - starts[0])
+                    if len(starts) > 1
+                    else None
+                    for index, starts in enumerate(figure_draws, 1)
+                },
             }
         )
 
@@ -300,8 +332,12 @@ def run_variant(p_variant: str, p_workload: str) -> dict:
         divisor = 2**20 if sys.platform == 'darwin' else 2**10
         peak_rss_mib = getrusage(RUSAGE_SELF).ru_maxrss / divisor
 
-    return {'runtime': runtime, 'observations': observations, 'signature': signatures[0],
-            'worker_peak_rss_mib': peak_rss_mib}
+    return {
+        'runtime': runtime,
+        'observations': observations,
+        'signature': signatures[0],
+        'worker_peak_rss_mib': peak_rss_mib,
+    }
 
 
 # --------------------------------------------------------------------------------------------------
@@ -320,7 +356,7 @@ def run_controls() -> dict:
     from matplotlib.backends.qt_compat import QtCore
     import runpy
 
-    example = Path(__file__).parents[1] / 'howtos/bf/streams'
+    example = Path(__file__).parents[3] / 'howtos/bf/streams'
     build_demo = runpy.run_path(str(example / 'howto_bf_streams_103_interactive_plotting.py'))
     results = []
     for _ in range(REPETITIONS):
@@ -344,7 +380,6 @@ def run_controls() -> dict:
         received = []
         history._process_ctrl_instance = lambda p_instance: received.append(p_instance)
 
-
         # 2. Time exactly three admitted batch invocations and the uncharged EOS.
         begin = perf_counter()
         workflow.step()
@@ -358,7 +393,6 @@ def run_controls() -> dict:
         workflow.run(p_instances={eos.id: (InstTypeNew, eos)})
         eos_s = perf_counter() - begin
         assert received == [eos]
-
 
         # 3. Exclude the scheduling wait preceding the End request.
         requested = []
@@ -412,8 +446,8 @@ def main() -> None:
         f'{framework}/{view}/{placement}'
         for framework in ('BF', 'OA')
         for view, placement in (('2D', 'shared'), ('ND', 'separate'), ('3D', 'separate'))
-    ] + ['headless', 'controls']
-    repository = Path(__file__).resolve().parents[2]
+    ] + ['BF/2D/mixed', 'OA/3D/mixed', 'headless', 'controls']
+    repository = Path(__file__).resolve().parents[4]
     with TemporaryDirectory(prefix='mlpro-plot-benchmark-') as directory:
         archive = subprocess.check_output(['git', 'archive', BASELINE, 'src'], cwd=repository)
         with tarfile.open(fileobj=BytesIO(archive)) as files:
@@ -426,6 +460,8 @@ def main() -> None:
                     'seed': SEED,
                     'repetitions': REPETITIONS,
                     'visual_packets': PACKETS,
+                    'sustained_packets': SUSTAINED_PACKETS,
+                    'sustained_tasks': SUSTAINED_TASKS,
                     'headless_packets': HEADLESS_PACKETS,
                     'instances_per_packet': 2,
                     'geometry_per_figure': [620, 480],
@@ -433,7 +469,6 @@ def main() -> None:
             ),
             flush=True,
         )
-
 
         # 2. Compare final observations and sample the same view in each revision.
         for workload in workloads:
@@ -453,6 +488,7 @@ def main() -> None:
             if workload.endswith('3D/separate'):
                 variants.append('reuse')
             reference = None
+            baseline_cost = None
             for variant in variants:
                 source = Path(directory) if variant in ('baseline', 'reuse') else repository
                 environment = os.environ | {'PYTHONPATH': str(source / 'src')}
@@ -471,6 +507,12 @@ def main() -> None:
                 for key in samples[0]:
                     measured = [sample[key] for sample in samples if sample[key] is not None]
                     value['median'][key] = median(measured) if measured else None
+                if workload == 'headless':
+                    cost = value['median']['seconds_per_packet']
+                    if variant == 'baseline':
+                        baseline_cost = cost
+                    value['headless_change_percent'] = 100 * (cost / baseline_cost - 1)
+                    value['headless_change_seconds_per_packet'] = cost - baseline_cost
                 value['samples'] = samples
                 result = {'workload': workload, 'variant': variant, **value}
                 print(json.dumps(result), flush=True)

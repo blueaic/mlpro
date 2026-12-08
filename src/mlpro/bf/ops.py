@@ -17,7 +17,7 @@
 # -- 2024-11-09  1.3.0     DA       Class ScenarioBase: new parent class KWArgs
 # -- 2024-12-29  1.4.0     DA       Method ScenarioBase.run(): logging of duration/speed
 # -- 2025-07-18  1.5.0     DA       Refactoring
-# -- 2026-12-07  1.6.0     BA       Support explicit termination at a scenario cycle boundary
+# -- 2026-12-07  1.6.0     DA       Support explicit termination at a scenario cycle boundary
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -27,8 +27,10 @@ This module provides classes for operation.
 """
 
 import sys
+
 # Python imports
 from datetime import timedelta, datetime
+
 # MLPro imports
 from mlpro.bf.various import Log, Persistent, Timer, KWArgs
 from mlpro.bf.plot import Plottable
@@ -36,11 +38,8 @@ from mlpro.bf.events import *
 from mlpro.bf.exceptions import ParamError
 
 
-
 # Public API
 __all__ = ['Mode', 'ScenarioBase']
-
-
 
 
 
@@ -80,6 +79,7 @@ class Mode(Log):
             raise ParamError('Invalid mode')
         self._mode = p_mode
 
+
 # --------------------------------------------------------------------------------------------------
     def get_mode(self):
         """
@@ -87,6 +87,7 @@ class Mode(Log):
         """
 
         return self._mode
+
 
 # --------------------------------------------------------------------------------------------------
     def set_mode(self, p_mode):
@@ -170,6 +171,7 @@ class ScenarioBase(Mode, Persistent, Plottable, KWArgs):
         if p_auto_setup:
             self.setup(**self._get_kwargs())
 
+
 # --------------------------------------------------------------------------------------------------
     def _init_timer(self):
         if self.get_mode() == Mode.C_MODE_SIM:
@@ -178,6 +180,7 @@ class ScenarioBase(Mode, Persistent, Plottable, KWArgs):
             t_mode = Timer.C_MODE_REAL
 
         self._timer = Timer(t_mode, self.get_latency(), self._cycle_limit)
+
 
 # --------------------------------------------------------------------------------------------------
     def setup(self, **p_kwargs):
@@ -191,6 +194,7 @@ class ScenarioBase(Mode, Persistent, Plottable, KWArgs):
         """
 
         raise NotImplementedError
+
 
 # --------------------------------------------------------------------------------------------------
     def set_mode(self, p_mode):
@@ -207,6 +211,7 @@ class ScenarioBase(Mode, Persistent, Plottable, KWArgs):
         self._set_mode(p_mode)
         self._timer = None
 
+
 # --------------------------------------------------------------------------------------------------
     def _set_mode(self, p_mode):
         """
@@ -221,6 +226,7 @@ class ScenarioBase(Mode, Persistent, Plottable, KWArgs):
 
         raise NotImplementedError
 
+
 # --------------------------------------------------------------------------------------------------
     def get_latency(self) -> timedelta:
         """
@@ -228,6 +234,7 @@ class ScenarioBase(Mode, Persistent, Plottable, KWArgs):
         """
 
         raise NotImplementedError
+
 
 # --------------------------------------------------------------------------------------------------
     def set_cycle_limit(self, p_limit):
@@ -241,6 +248,7 @@ class ScenarioBase(Mode, Persistent, Plottable, KWArgs):
         """
 
         self._cycle_limit = p_limit
+
 
 # --------------------------------------------------------------------------------------------------
     def reset(self, p_seed=1):
@@ -274,6 +282,7 @@ class ScenarioBase(Mode, Persistent, Plottable, KWArgs):
         # 4 Cycle counter reset
         self._cycle_id = 0
 
+
 # --------------------------------------------------------------------------------------------------
     def _reset(self, p_seed):
         """
@@ -288,6 +297,7 @@ class ScenarioBase(Mode, Persistent, Plottable, KWArgs):
         """
 
         pass
+
 
 # --------------------------------------------------------------------------------------------------
     def run_cycle(self):
@@ -363,6 +373,7 @@ class ScenarioBase(Mode, Persistent, Plottable, KWArgs):
         # 6 Return result of custom cycle execution
         return success, error, timeout, limit, adapted, end_of_data
 
+
 # --------------------------------------------------------------------------------------------------
     def _run_cycle(self):
         """
@@ -383,6 +394,7 @@ class ScenarioBase(Mode, Persistent, Plottable, KWArgs):
 
         raise NotImplementedError
 
+
 # --------------------------------------------------------------------------------------------------
     def get_cycle_id(self):
         """
@@ -390,6 +402,7 @@ class ScenarioBase(Mode, Persistent, Plottable, KWArgs):
         """
 
         return self._cycle_id
+
 
 # --------------------------------------------------------------------------------------------------
     def _stop_requested(self) -> bool:
@@ -399,6 +412,7 @@ class ScenarioBase(Mode, Persistent, Plottable, KWArgs):
 
         # 1. Leave ordinary scenarios running until their existing termination condition.
         return False
+
 
 # --------------------------------------------------------------------------------------------------
     def run(

@@ -5,6 +5,8 @@ Howto OA-PP-121: Complex preprocessing with parallel tasks
 
 This example demonstrates a larger hybrid preprocessing workflow with several cooperating tasks and parallel execution.
 
+Accepted Qt plot edits and the selected step size are restored when the example restarts.
+
 **Executable code**
 
 .. literalinclude:: ../../../../../../../../test/howtos/oa/streams/hybrid/howto_oa_streams_pp_121_complex_preprocessing.py
@@ -13,7 +15,7 @@ This example demonstrates a larger hybrid preprocessing workflow with several co
 
 **Results**
 
-Arrange the Qt workflow and task windows while paused. Select **Play** or **Step Forward**
+Arrange the Qt workflow and task windows while paused. Select the native **Play/Pause** action or **Step Forward**
 in the master toolbar to begin. Select **End** to stop before exhaustion or to leave the final
 inspection wait.
 

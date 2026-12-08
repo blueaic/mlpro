@@ -5,13 +5,16 @@
 # --------------------------------------------------------------------------------------------------
 # -- History :
 # -- yyyy-mm-dd  Ver.      Auth.    Description
-# -- 2026-12-07  1.0.0     BA       Demonstrate interactive stream plots with Qt
+# -- 2026-12-07  1.0.0     DA       Demonstrate interactive stream plots with Qt
+# -- 2026-12-08  1.1.0     DA       Demonstrate restored settings and native workflow actions
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 1.0.0 (2026-12-07)
+Ver. 1.1.0 (2026-12-08)
 
 Explore a finite stream with a 3D master plot and a separate history window.
+
+Edit either window and restart to inspect its restored settings.
 """
 
 # 3rd party imports
@@ -26,11 +29,8 @@ from mlpro.bf.streams import Feature, Instance, Stream, StreamScenario, StreamTa
 from mlpro.bf.various import Log
 
 
-
 # Public API
 __all__ = []
-
-
 
 
 
@@ -40,6 +40,7 @@ class SampleStream(Stream):
     """
     Yield a seeded 3D trajectory with 160 samples.
     """
+
 
 # --------------------------------------------------------------------------------------------------
     def _reset(self) -> None:
@@ -57,6 +58,7 @@ class SampleStream(Stream):
             )
 
         self._noise = np.random.default_rng(seed=25).normal(scale=0.07, size=(160, 3))
+
 
 # --------------------------------------------------------------------------------------------------
     def _get_next(self) -> Instance:
@@ -82,6 +84,7 @@ class PlotScenario(StreamScenario):
     """
     Show the same observations in a 3D view and a separate history window.
     """
+
 
 # --------------------------------------------------------------------------------------------------
     def _setup(self, p_mode, p_visualize: bool, p_logging):
@@ -119,7 +122,6 @@ class PlotScenario(StreamScenario):
                 p_force_fg=False,
             )
         )
-
 
         # 2. Add a separate history window with independent appearance and display history.
         history = StreamTask(

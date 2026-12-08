@@ -20,8 +20,9 @@ Set ``p_visualize=True`` when constructing the objects that should have plots. A
 and supplies default settings to its tasks. An explicit task configuration takes precedence.
 An embedded plot shares inherited settings with its host. A standalone task copies inherited
 settings so it can be edited independently. The figure host controls the background and refresh
-ceiling. The first binding does so for an external figure. Each axes owner controls the grid,
-camera and other axes-wide properties.
+ceiling. The first live binding does so for an external figure. Each axes owner controls its
+decorations, grid, camera and other axes-wide properties. When that owner detaches, the first
+surviving binding takes over. Explicit axes and other plots' artists stay in place.
 
 Synchronous updates
 -------------------
@@ -29,16 +30,21 @@ Synchronous updates
 An update changes the relevant Matplotlib artists during the processing call.
 ``p_step_rate`` controls how often a dirty plot can ask for a draw. ``p_max_fps=25.0`` limits
 automatic draws per figure after that check. Set it to zero to disable the ceiling.
-A skipped draw keeps pending changes and processes GUI events. There is no delay or timer to
-enforce the ceiling. Available data, drawing cost and the update step rate determine the
-observed frequency. An actual automatic refresh draws the figure and then flushes its GUI events.
+When the step rate, dirty check or refresh ceiling suppresses a draw, Qt still processes events.
+An eligible interactive workflow also services its master canvas after a packet if the canvas
+received no event service during dispatch. A skipped draw preserves pending changes.
+Available data, drawing cost and the update step rate determine the observed frequency. The
+ceiling introduces no timer or delay. An actual draw occurs before event service.
 
 Appearance and 3D camera
 ------------------------
 
-``p_dark_mode`` defaults to false and ``p_grid`` defaults to true. The theme is local to the
-figure and its axes. MLPro adapts system colors and built-in instance marker defaults while
-keeping explicit data colors.
+``p_dark_mode`` defaults to false. The theme is local to the figure and its axes. MLPro adapts
+system colors and built-in instance marker defaults while keeping explicit data colors.
+``p_show_axes`` and ``p_show_grids`` both default to true. Hide axes to suppress coordinate
+lines, ticks and labels in 2D, 3D and ND. Grid visibility is independent and plotted data stays
+in place. Showing the axes restores their previous decorations. Use ``p_axes`` to supply a
+Matplotlib axes handle.
 
 Select perspective (``p_3d_projection='persp'``) or orthographic (``'ortho'``) projection.
 The default perspective focal length is ``p_3d_focal_length=0.3``.
@@ -57,18 +63,29 @@ Live settings and stream workflow controls
 -------------------------------------------
 
 Right-click a Qt plot and select **Plot settings**. Changes apply immediately to the assigned
-settings, including plots that share them. Turn the theme, grid and foreground behavior on or
-off. Adjust the update step rate and figure refresh ceiling. For 3D plots, adjust projection,
-perspective focal length, box aspect, applicable depth shading and rotation. For ND plots,
-set the display horizon over retained observations. The master plot also offers step size and
-the final-wait preference before exhaustion.
+settings, including plots that share them. Edit the theme, axes, grids and foreground behavior.
+``p_force_fg=True`` keeps a Qt window on top by default. Set it to false in the initial settings
+or turn off **Keep window on top** in the dialog. Adjust the step rate and refresh ceiling.
+For 3D plots, edit projection, focal length, box aspect, applicable depth shading and rotation.
+For ND plots, set the visible history over retained observations. The master also offers step
+size and the final-wait preference before exhaustion.
 
-View construction, initial camera angles, data retention and startup controls are configured
-before initialization. Window geometry is saved between sessions. Live settings changes last
-for the current session.
+The geometry JSON at ``~/mlpro-plot-settings/<script>.json`` stores accepted Qt settings edits
+and toolbar step-size changes. A task or workflow's type and supplied name identify its record
+within the script. Unnamed or duplicate owners use initialization order, so stable unique names
+keep their settings associated with the same plots after a reorder. Shared settings have one
+record owned by the workflow or the first task to initialize them. Independent and copied
+settings have separate records. Valid saved fields override initial values. Missing and invalid
+fields keep their initial values, including when opening an existing geometry-only file.
+
+View construction, data retention, initial camera angles, toolbar visibility and paused startup
+are configured at initialization. The execution state is not persisted. TkAgg continues to
+restore window geometry.
 
 Eligible synchronous Qt stream workflows open paused by default. Arrange the windows, then
-use **Play**, **Pause**, **Step Forward** or **End** on the master toolbar. See
+use the native **Play/Pause** action on the master toolbar. Its icon and tooltip change with
+the available action. **Step Forward** is enabled while paused. **End** remains available
+during final inspection. Native navigation and Save remain available. See
 :ref:`stream workflow and scenario execution <target_bf_streams_processing_01>` for packet
 boundaries and end-of-stream behavior, and :ref:`the interactive example <howto-interactive-stream>`
 for a complete runnable workflow.

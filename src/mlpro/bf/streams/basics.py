@@ -101,12 +101,13 @@
 # -- 2025-10-24  3.5.0     DA     Refactoring of plot legend handling in
 # --                                - StreamTask._update_plot_nd()
 # -- 2026-10-05  3.6.0     DA       Class StreamTask: new parameter p_event_config
-# -- 2026-12-07  3.7.0     BA       Add stream control instances, packet stepping and end of stream
+# -- 2026-12-07  3.7.0     DA       Add stream control instances, packet stepping and end of stream
 # --                                - handling
+# -- 2026-12-08  3.8.0     DA       Handle immutable controls and service Qt between packets
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 3.7.0 (2026-12-07)
+Ver. 3.8.0 (2026-12-08)
 
 This module provides classes for standardized data stream processing.
 
@@ -128,7 +129,6 @@ from mlpro.bf.ops import Mode, ScenarioBase
 from mlpro.bf.mt import Async, Range, Shared, Task, Workflow
 from mlpro.bf.plot import Figure, Plottable, PlotSettings
 from mlpro.bf.math import Dimension, Element, MSpace
-
 
 
 # Public API
@@ -215,31 +215,38 @@ class Instance(Id, TStamp, KWArgs):
         TStamp.__init__(self, p_tstamp=p_tstamp)
         KWArgs.__init__(self, **p_kwargs)
 
+
 # --------------------------------------------------------------------------------------------------
     def set_id(self, p_id: InstId):
         Id.set_id(self, p_id)
         if self.tstamp is None:
             self.tstamp = p_id
 
+
 # --------------------------------------------------------------------------------------------------
     def get_feature_data(self) -> Element:
         return self._feature_data
+
 
 # --------------------------------------------------------------------------------------------------
     def set_feature_data(self, p_feature_data: Element):
         self._feature_data = p_feature_data
 
+
 # --------------------------------------------------------------------------------------------------
     def get_label_data(self) -> Element:
         return self._label_data
+
 
 # --------------------------------------------------------------------------------------------------
     def set_label_data(self, p_label_data: Element):
         self._label_data = p_label_data
 
+
 # --------------------------------------------------------------------------------------------------
     def get_kwargs(self):
         return self._get_kwargs()
+
 
 # --------------------------------------------------------------------------------------------------
     def copy(self):
@@ -277,9 +284,25 @@ class InstanceControl(Instance):
 
 # --------------------------------------------------------------------------------------------------
     def __init__(self) -> None:
-        # 1. Initialize the instance metadata without data features.
-        super().__init__(p_feature_data=None)
+        # 1. Initialize message metadata without creating feature or label data.
+        TStamp.__init__(self)
+        KWArgs.__init__(self)
         Id.__init__(self)
+
+
+# --------------------------------------------------------------------------------------------------
+    def copy(self) -> 'InstanceControl':
+        """
+        Return this immutable message unchanged.
+
+        Returns
+        -------
+        InstanceControl
+            This same control instance.
+        """
+
+        # 1. Share immutable messages through duplication-enabled tasks.
+        return self
 
 
 
@@ -329,6 +352,7 @@ class Sampler(ScientificObject):
         self._num_instances = p_num_instances
         self._kwargs = p_kwargs
 
+
 # --------------------------------------------------------------------------------------------------
     def reset(self):
         """
@@ -336,6 +360,7 @@ class Sampler(ScientificObject):
         """
 
         raise NotImplementedError
+
 
 # --------------------------------------------------------------------------------------------------
     def get_num_instances(self) -> int:
@@ -351,6 +376,7 @@ class Sampler(ScientificObject):
 
         return self._num_instances
 
+
 # --------------------------------------------------------------------------------------------------
     def set_num_instances(self, p_num_instances: int):
         """
@@ -364,6 +390,7 @@ class Sampler(ScientificObject):
         """
 
         self._num_instances = p_num_instances
+
 
 # --------------------------------------------------------------------------------------------------
     def omit_instance(self, p_instance: Instance) -> bool:
@@ -383,6 +410,7 @@ class Sampler(ScientificObject):
         """
 
         return self._omit_instance(p_instance)
+
 
 # --------------------------------------------------------------------------------------------------
     def _omit_instance(self, p_instance: Instance) -> bool:
@@ -477,6 +505,7 @@ class Stream(Mode, Id, TStamp, ScientificObject):
         else:
             self._sampler = p_sampler
 
+
 # --------------------------------------------------------------------------------------------------
     def get_name(self) -> str:
         """
@@ -490,9 +519,11 @@ class Stream(Mode, Id, TStamp, ScientificObject):
 
         return self.C_NAME
 
+
 # --------------------------------------------------------------------------------------------------
     def get_version(self) -> str:
         return self._version
+
 
 # --------------------------------------------------------------------------------------------------
     def get_url(self) -> str:
@@ -507,6 +538,7 @@ class Stream(Mode, Id, TStamp, ScientificObject):
 
         return self.C_SCIREF_URL
 
+
 # --------------------------------------------------------------------------------------------------
     def get_num_instances(self) -> int:
         """
@@ -519,6 +551,7 @@ class Stream(Mode, Id, TStamp, ScientificObject):
         """
 
         return self._num_instances
+
 
 # --------------------------------------------------------------------------------------------------
     def get_feature_space(self) -> MSpace:
@@ -536,6 +569,7 @@ class Stream(Mode, Id, TStamp, ScientificObject):
 
         return self._feature_space
 
+
 # --------------------------------------------------------------------------------------------------
     def _setup_feature_space(self) -> MSpace:
         """
@@ -549,6 +583,7 @@ class Stream(Mode, Id, TStamp, ScientificObject):
         """
 
         raise NotImplementedError
+
 
 # --------------------------------------------------------------------------------------------------
     def get_label_space(self) -> MSpace:
@@ -566,6 +601,7 @@ class Stream(Mode, Id, TStamp, ScientificObject):
 
         return self._label_space
 
+
 # --------------------------------------------------------------------------------------------------
     def _setup_label_space(self) -> MSpace:
         """
@@ -580,6 +616,7 @@ class Stream(Mode, Id, TStamp, ScientificObject):
 
         return None
 
+
 # --------------------------------------------------------------------------------------------------
     def set_options(self, **p_kwargs):
         """
@@ -589,6 +626,7 @@ class Stream(Mode, Id, TStamp, ScientificObject):
 
         self._kwargs = p_kwargs.copy()
 
+
 # --------------------------------------------------------------------------------------------------
     def set_random_seed(self, p_seed=None):
         """
@@ -596,6 +634,7 @@ class Stream(Mode, Id, TStamp, ScientificObject):
         """
 
         random.seed(p_seed)
+
 
 # --------------------------------------------------------------------------------------------------
     def get_tstamp(self) -> TStampType:
@@ -614,6 +653,7 @@ class Stream(Mode, Id, TStamp, ScientificObject):
         else:
             return self._get_tstamp_sim()
 
+
 # --------------------------------------------------------------------------------------------------
     def _get_tstamp_sim(self) -> TStampType:
         """
@@ -627,9 +667,11 @@ class Stream(Mode, Id, TStamp, ScientificObject):
 
         return self._next_inst_id
 
+
 # --------------------------------------------------------------------------------------------------
     def _get_tstamp_real(self) -> TStampType:
         return time.perf_counter() - self._perf_counter0
+
 
 # --------------------------------------------------------------------------------------------------
     def __iter__(self) -> Iterator[Instance]:
@@ -652,6 +694,7 @@ class Stream(Mode, Id, TStamp, ScientificObject):
 
         return self
 
+
 # --------------------------------------------------------------------------------------------------
     def _reset(self):
         """
@@ -659,6 +702,7 @@ class Stream(Mode, Id, TStamp, ScientificObject):
         """
 
         raise NotImplementedError
+
 
 # --------------------------------------------------------------------------------------------------
     def setup_sampler(self) -> Sampler:
@@ -673,6 +717,7 @@ class Stream(Mode, Id, TStamp, ScientificObject):
         """
 
         raise NotImplementedError
+
 
 # --------------------------------------------------------------------------------------------------
     def __next__(self) -> Instance:
@@ -703,6 +748,7 @@ class Stream(Mode, Id, TStamp, ScientificObject):
         self._next_inst_id += 1
 
         return inst
+
 
 # --------------------------------------------------------------------------------------------------
     def _get_next(self) -> Instance:
@@ -746,9 +792,11 @@ class StreamShared(Shared, TStamp):
         TStamp.__init__(self)
         self._instances = {}
 
+
 # --------------------------------------------------------------------------------------------------
     def assign_stream(self, p_stream: Stream):
         self._stream: Stream = p_stream
+
 
 # --------------------------------------------------------------------------------------------------
     def get_tstamp(self) -> TStampType:
@@ -756,6 +804,7 @@ class StreamShared(Shared, TStamp):
             return self._stream.tstamp
         except:
             return datetime.now()
+
 
 # --------------------------------------------------------------------------------------------------
     def reset(self, p_instances: InstDict):
@@ -770,6 +819,7 @@ class StreamShared(Shared, TStamp):
 
         self._instances.clear()
         self._instances['wf'] = p_instances
+
 
 # --------------------------------------------------------------------------------------------------
     def get_instances(self, p_task_ids: list):
@@ -816,6 +866,7 @@ class StreamShared(Shared, TStamp):
             inst = self._instances['wf'].copy()
 
         return inst
+
 
 # --------------------------------------------------------------------------------------------------
     def set_instances(self, p_task_id, p_instances: InstDict):
@@ -902,6 +953,7 @@ class MultiStream(Stream):
         self._num_streams = 0
         self._stream_cycle: cycle = None
 
+
 # --------------------------------------------------------------------------------------------------
     def add_stream(self, p_stream: Stream, p_batch_size: int = 1, p_start_instance: int = 0):
         """
@@ -924,6 +976,7 @@ class MultiStream(Stream):
         self.streams[self._num_streams] = [p_stream, p_batch_size, p_start_instance, None]
         self._num_streams += 1
 
+
 # --------------------------------------------------------------------------------------------------
     def _reset(self):
         for stream_entry in self.streams.values():
@@ -932,6 +985,7 @@ class MultiStream(Stream):
         self._stream_cycle = cycle(self.streams.values())
 
         self._switch_stream()
+
 
 # --------------------------------------------------------------------------------------------------
     def _switch_stream(self):
@@ -948,6 +1002,7 @@ class MultiStream(Stream):
             return
 
         raise StopIteration
+
 
 # --------------------------------------------------------------------------------------------------
     def _get_next(self) -> Instance:
@@ -970,9 +1025,11 @@ class MultiStream(Stream):
 
         return next_inst
 
+
 # --------------------------------------------------------------------------------------------------
     def get_tstamp(self) -> TStampType:
         return self.streams[0][0].tstamp
+
 
 # --------------------------------------------------------------------------------------------------
     def set_random_seed(self, p_seed=None):
@@ -1004,6 +1061,7 @@ class StreamProvider(Log, ScientificObject):
     def __init__(self, p_logging=Log.C_LOG_ALL):
         Log.__init__(self, p_logging=p_logging)
 
+
 # --------------------------------------------------------------------------------------------------
     def get_stream_list(self, p_mode=Mode.C_MODE_SIM, p_logging=Log.C_LOG_ALL, **p_kwargs) -> list:
         """
@@ -1029,6 +1087,7 @@ class StreamProvider(Log, ScientificObject):
         self.log(self.C_LOG_TYPE_I, 'Number of streams found:', len(stream_list))
         return stream_list
 
+
 # --------------------------------------------------------------------------------------------------
     def _get_stream_list(self, p_mode=Mode.C_MODE_SIM, p_logging=Log.C_LOG_ALL, **p_kwargs) -> list:
         """
@@ -1051,6 +1110,7 @@ class StreamProvider(Log, ScientificObject):
         """
 
         raise NotImplementedError
+
 
 # --------------------------------------------------------------------------------------------------
     def get_stream(
@@ -1097,6 +1157,7 @@ class StreamProvider(Log, ScientificObject):
             self.log(self.C_LOG_TYPE_E, 'Stream', str(p_id), 'not found')
 
         return s
+
 
 # --------------------------------------------------------------------------------------------------
     def _get_stream(
@@ -1200,13 +1261,16 @@ class StreamTask(Task):
 
         self._duplicate_data = p_duplicate_data
 
+
 # --------------------------------------------------------------------------------------------------
     def _get_custom_run_method(self):
         return self._run_wrapper
 
+
 # --------------------------------------------------------------------------------------------------
     def _get_tstamp(self):
         return self.get_so().tstamp
+
 
 # --------------------------------------------------------------------------------------------------
     def run(self, p_range: int = None, p_wait: bool = False, p_instances: InstDict = None):
@@ -1244,24 +1308,9 @@ class StreamTask(Task):
             except AttributeError:
                 raise ImplementationError('Shared object not compatible to class StreamShared')
 
-
-        # 2. Dispatch singleton controls in the task context without plotting or copying.
-        first = next(iter(instances.values()), None)
-        if first is None:
+        if not instances:
             self.log(Log.C_LOG_TYPE_S, 'No inputs -> SKIP')
-        elif isinstance(first[1], InstanceControl):
-            Task.run(
-                self,
-                p_range=p_range,
-                p_wait=p_wait,
-                p_instances=instances,
-                p_update_plot=False,
-                p_control_instance=first[1],
-            )
-            return
 
-
-        # 3. Preserve the regular packet path, including empty input.
         if self._duplicate_data:
             inst_copy: InstDict = {}
 
@@ -1272,32 +1321,31 @@ class StreamTask(Task):
 
         Task.run(self, p_range=p_range, p_wait=p_wait, p_instances=instances)
 
+
 # --------------------------------------------------------------------------------------------------
-    def _run_wrapper(
-        self, p_instances: InstDict, p_control_instance: InstanceControl = None
-    ) -> None:
+    def _run_wrapper(self, p_instances: InstDict) -> None:
         """
         Process and publish the packet before completion notifies successors.
 
         Parameters
         ----------
         p_instances : InstDict
-            Input and result packet.
-        p_control_instance : InstanceControl, optional
-            Original control from a singleton packet, if present.
+            Ordinary input or the dedicated singleton control packet.
         """
 
-        # 1. Call the appropriate custom hook.
-        if p_control_instance is None:
-            self._run(p_instances=p_instances)
+        # 1. Determine the processing path from the first instance.
+        first = next(iter(p_instances.values()), None)
+        control = first is not None and isinstance(first[1], InstanceControl)
+        if control:
+            self._process_ctrl_instance(p_instance=first[1])
         else:
-            self._process_ctrl_instance(p_instance=p_control_instance)
+            self._run(p_instances=p_instances)
 
-
-        # 2. Publish the packet through the regular shared-object route.
+        # 2. Publish the result through the existing shared-object route.
         shared = self.get_so()
-        if p_control_instance is None or shared is not None:
+        if shared is not None or not control:
             shared.set_instances(p_task_id=self.get_tid(), p_instances=p_instances)
+
 
 # --------------------------------------------------------------------------------------------------
     def _process_ctrl_instance(self, p_instance: InstanceControl) -> None:
@@ -1313,6 +1361,7 @@ class StreamTask(Task):
         # 1. Leave messages available for downstream tasks.
         pass
 
+
 # --------------------------------------------------------------------------------------------------
     def _run(self, p_instances: InstDict):
         """
@@ -1326,6 +1375,7 @@ class StreamTask(Task):
 
         pass
 
+
 # --------------------------------------------------------------------------------------------------
     def init_plot(self, p_figure: Figure = None, p_plot_settings: PlotSettings = None):
 
@@ -1336,6 +1386,7 @@ class StreamTask(Task):
             return
 
         Task.init_plot(self, p_figure=p_figure, p_plot_settings=p_plot_settings)
+
 
 # --------------------------------------------------------------------------------------------------
     def _init_plot_2d(self, p_figure: Figure, p_settings: PlotSettings):
@@ -1360,6 +1411,7 @@ class StreamTask(Task):
         self._recalc_ax_limits = False
 
         p_settings.axes.margins(x=0, y=0)
+
 
 # --------------------------------------------------------------------------------------------------
     def _init_plot_3d(self, p_figure: Figure, p_settings: PlotSettings):
@@ -1386,6 +1438,7 @@ class StreamTask(Task):
         self._update_ax_limits = False
         self._recalc_ax_limits = False
 
+
 # --------------------------------------------------------------------------------------------------
     def _init_plot_nd(self, p_figure: Figure, p_settings: PlotSettings):
         """
@@ -1406,6 +1459,7 @@ class StreamTask(Task):
 
         self._update_ax_limits = False
         self._recalc_ax_limits = False
+
 
 # --------------------------------------------------------------------------------------------------
     def _finalize_plot_view(self, p_inst_ref: Instance):
@@ -1437,21 +1491,30 @@ class StreamTask(Task):
         if view_new == view_current:
             return
 
-        ps = self._plot_settings
-        ps.view = view_new
+        # Keep explicit axes and any axes still carrying plotted data.
+        settings = self._plot_settings
+        figure = self._figure
+        axes = settings.axes
+        if axes not in figure._mlpro_created_axes or axes.has_data():
+            return
 
-        if self.C_PLOT_STANDALONE and (ps.axes is not None):
-            try:
-                ps.axes.clear()
-                self._figure.clear()
-            except:
-                pass
-            ps.axes = None
+        bindings = [
+            (plot, bound_settings)
+            for plot, (bound_settings, bound_axes) in figure._mlpro_plots.items()
+            if bound_axes is axes
+        ]
+        if any(bound_settings is not settings for _, bound_settings in bindings):
+            return
 
-        plot_settings_new = ps
-        self._plot_initialized = False
+        # Change the shared view in place before the first data artists are created.
+        for plot, _ in bindings:
+            plot._unbind_plot_settings(p_rebind=True)
+            plot._plot_initialized = False
 
-        self.init_plot(p_figure=self._figure, p_plot_settings=plot_settings_new)
+        settings.view = view_new
+        for plot, _ in bindings:
+            plot.init_plot(p_figure=figure, p_plot_settings=settings)
+
 
 # --------------------------------------------------------------------------------------------------
     def update_plot(self, p_instances: InstDict = None, **p_kwargs):
@@ -1466,25 +1529,61 @@ class StreamTask(Task):
             Further optional plot parameters.
         """
 
-        try:
-            if (not self.C_PLOT_ACTIVE) or (not self._visualize):
-                return
-        except:
+        # 1. Resolve the same plot input for direct calls and workflow callbacks.
+        packet = self._get_data_plot_packet(p_instances=p_instances)
+        if packet is None:
             return
 
-        if p_instances is None:
-            instances = self.get_so().get_instances(p_task_ids=[self.get_tid()])
-        else:
-            instances = p_instances
+        instances, first = packet
 
-        try:
-            self._plot_view_finalized
-        except:
-            if self._plot_settings.view_autoselect and (len(instances) > 0):
-                self._finalize_plot_view(p_inst_ref=next(iter(instances.values()))[1])
-                self._plot_view_finalized = True
+        # 2. Finalize the default view from the first ordinary instance.
+        if not self._plot_initialized:
+            self.init_plot()
+            if not self._plot_initialized:
+                return
 
+        if (
+            first is not None
+            and not hasattr(self, '_plot_view_finalized')
+            and self._plot_settings.view_autoselect
+        ):
+            self._finalize_plot_view(p_inst_ref=first[1])
+            self._plot_view_finalized = True
+
+        # 3. Forward ordinary and empty packets through the established plot call.
         Task.update_plot(self, p_instances=instances, **p_kwargs)
+
+
+# --------------------------------------------------------------------------------------------------
+    def _get_data_plot_packet(self, p_instances: InstDict | None) -> tuple | None:
+        """
+        Resolve the plot input and exclude visual-ineligible runs and control messages.
+
+        Parameters
+        ----------
+        p_instances : InstDict or None
+            Explicit inputs, or None to read the workflow shared object.
+
+        Returns
+        -------
+        tuple or None
+            Packet and first entry for data plotting, or None when no data plot applies.
+        """
+
+        # 1. Keep headless calls independent of plot data and shared-state lookups.
+        if not self.C_PLOT_ACTIVE or not getattr(self, '_visualize', False):
+            return None
+
+        if p_instances is None:
+            p_instances = self.get_so().get_instances(p_task_ids=[self.get_tid()])
+
+        # 2. Control messages never enter numeric view selection or appearance updates.
+        first = next(iter(p_instances.values()), None)
+        if first is not None and isinstance(first[1], InstanceControl):
+            return None
+
+        return p_instances, first
+
 
 # --------------------------------------------------------------------------------------------------
     def _stream_marker_color(self) -> str:
@@ -1497,6 +1596,7 @@ class StreamTask(Task):
             return self.color
         axes_owner = self._figure._mlpro_axes[self._plot_settings.axes]
         return '#75baff' if axes_owner.get_plot_settings().dark_mode else 'blue'
+
 
 # --------------------------------------------------------------------------------------------------
     def _on_plot_option_changed(self, p_name: str) -> None:
@@ -1518,6 +1618,7 @@ class StreamTask(Task):
         elif p_name == 'plot_horizon' and self._plot_settings.view == PlotSettings.C_VIEW_ND:
             self._apply_nd_horizon()
 
+
 # --------------------------------------------------------------------------------------------------
     def _apply_nd_horizon(self) -> None:
         """
@@ -1536,10 +1637,10 @@ class StreamTask(Task):
             x_min = x_min.total_seconds()
             x_max = x_max.total_seconds()
 
-
         # 2. Preserve finite native limits for a single timestamp.
         if x_min != x_max:
             self._plot_settings.axes.set_xlim(x_min, x_max)
+
 
 # --------------------------------------------------------------------------------------------------
     def _update_plot_2d(self, p_settings: PlotSettings, p_instances: InstDict, **p_kwargs) -> bool:
@@ -1694,6 +1795,7 @@ class StreamTask(Task):
 
         return True
 
+
 # --------------------------------------------------------------------------------------------------
     def _update_plot_3d(self, p_settings: PlotSettings, p_instances: InstDict, **p_kwargs) -> bool:
         """
@@ -1827,7 +1929,6 @@ class StreamTask(Task):
                 self._plot_3d_ydata = self._plot_3d_ydata[num_del:]
                 self._plot_3d_zdata = self._plot_3d_zdata[num_del:]
 
-
         # 5. Create the marker line once and update its coordinates in place.
         if self._plot_3d_plot is None:
             inst_ref = next(iter(p_instances.values()))[1]
@@ -1851,7 +1952,6 @@ class StreamTask(Task):
             if self.color is not None and self.color != self._plot_3d_plot.get_color():
                 self._plot_3d_plot.set_color(self.color)
 
-
         # 6 Update of ax limits
         if self._update_ax_limits:
             if self._recalc_ax_limits:
@@ -1869,6 +1969,7 @@ class StreamTask(Task):
             self._update_ax_limits = False
 
         return True
+
 
 # --------------------------------------------------------------------------------------------------
     def _update_plot_nd(self, p_settings: PlotSettings, p_instances: InstDict, **p_kwargs) -> bool:
@@ -2006,6 +2107,44 @@ class StreamTask(Task):
         return True
 
 
+# --------------------------------------------------------------------------------------------------
+    def _remove_plot_2d(self) -> None:
+        """
+        Remove the marker artist owned by this task.
+        """
+
+        # 1. Leave other marker artists on the shared axes.
+        if self._plot_2d_plot is not None:
+            self._plot_2d_plot.remove()
+            self._plot_2d_plot = None
+
+
+# --------------------------------------------------------------------------------------------------
+    def _remove_plot_3d(self) -> None:
+        """
+        Remove this task's native 3D marker artist.
+        """
+
+        # 1. Leave all other artists and the camera on the shared axes.
+        if self._plot_3d_plot is not None:
+            self._plot_3d_plot.remove()
+            self._plot_3d_plot = None
+
+
+# --------------------------------------------------------------------------------------------------
+    def _remove_plot_nd(self) -> None:
+        """
+        Remove this task's feature history lines.
+        """
+
+        # 1. Remove only the lines created by this task.
+        if self._plot_nd_plots is not None:
+            for _, artist in self._plot_nd_plots:
+                artist.remove()
+            self._plot_nd_plots = None
+            self._plot_settings.rebuild_legend()
+
+
 
 
 
@@ -2044,6 +2183,7 @@ class StreamHelper(Plottable, Log, KWArgs):
         KWArgs.__init__(self, **p_kwargs)
 
         self._window_title = p_window_title
+
 
 # --------------------------------------------------------------------------------------------------
     def _init_figure(self, p_window_title: str = None):
@@ -2123,6 +2263,7 @@ class StreamTaskHelper(StreamHelper):
             self._related_task.register_event_handler(
                 p_event_id=event_id, p_event_handler=self._event_handler
             )
+
 
 # --------------------------------------------------------------------------------------------------
     def _event_handler(self, p_event_id, p_event_object: Event):
@@ -2210,6 +2351,7 @@ class StreamWorkflow(StreamTask, Workflow):
             **p_kwargs,
         )
 
+
 # --------------------------------------------------------------------------------------------------
     def run(self, p_range: int = None, p_wait: bool = False, p_instances: InstDict = None):
         """
@@ -2247,6 +2389,8 @@ class StreamWorkflow(StreamTask, Workflow):
 
             step_generation = self._step_generation
 
+        if interactive:
+            event_services = self._figure._mlpro_event_services
 
         # 2. Dispatch through the existing graph using the whole packet.
         if p_instances is not None:
@@ -2257,13 +2401,15 @@ class StreamWorkflow(StreamTask, Workflow):
                     'Stream workflows need a StreamShared object'
                 ) from exception
 
-        Workflow.run(self, p_range=p_range, p_wait=p_wait, p_update_plot=not control)
-
+        Workflow.run(self, p_range=p_range, p_wait=p_wait)
 
         # 3. Charge completed steps and let EOS enter inspection directly.
         if interactive:
+            if self._figure._mlpro_event_services == event_services:
+                self._service_plot_events()
             if control and isinstance(first[1], InstanceEOS):
                 self._controls.exhausted = True
+                self._sync_controls()
                 if self.get_plot_settings().wait_at_end and not self._end_requested:
                     self._inspecting = True
                     try:
@@ -2274,6 +2420,9 @@ class StreamWorkflow(StreamTask, Workflow):
                         self._inspecting = False
             elif not control and self._step_remaining and step_generation == self._step_generation:
                 self._step_remaining -= 1
+                if not self._step_remaining:
+                    self._sync_controls()
+
 
 # --------------------------------------------------------------------------------------------------
     def _draw_final_plots(self) -> None:
@@ -2285,11 +2434,12 @@ class StreamWorkflow(StreamTask, Workflow):
         pending = set()
         for plot in (self, *self.get_tasks(), *self._helpers):
             settings = plot.get_plot_settings()
-            if settings is not None and settings._refresh_required:
+            if settings is not None and settings._refresh_required and plot._figure is not None:
                 pending.add(plot._figure)
         for figure in pending:
             figure.canvas.draw()
             figure.canvas.flush_events()
+
 
 # --------------------------------------------------------------------------------------------------
     def _prepare_controls(self) -> bool:
@@ -2309,24 +2459,45 @@ class StreamWorkflow(StreamTask, Workflow):
         if not self._plot_initialized:
             self.init_plot()
 
+        if not self._plot_initialized:
+            return False
+
         settings = self.get_plot_settings()
         if settings is None or not settings.show_controls:
             return False
-
 
         # 2. Bind native toolbar actions once.
         if self._controls is None:
             self._controls = self._plot_backend.add_stream_controls(
                 p_figure=self._figure,
                 p_settings=settings,
+                p_save_step_size=lambda p_value: self._edit_plot_option(
+                    p_name='step_size', p_value=p_value
+                ),
                 p_play=self.play,
                 p_pause=self.pause,
                 p_step=self.step,
                 p_end=self.end,
             )
             self._playing = not settings.start_paused
+            if self._controls is not None:
+                self._sync_controls()
 
         return self._controls is not None
+
+
+# --------------------------------------------------------------------------------------------------
+    def _sync_controls(self) -> None:
+        """
+        Reflect the available actions for the current packet admission state.
+        """
+
+        # 1. A step budget is executing until its last admitted packet completes.
+        self._controls.set_state(
+            p_running=self._playing or self._step_remaining > 0,
+            p_ended=self._end_requested,
+        )
+
 
 # --------------------------------------------------------------------------------------------------
     def play(self) -> None:
@@ -2335,10 +2506,12 @@ class StreamWorkflow(StreamTask, Workflow):
         """
 
         # 1. Resume processing when the workflow is waiting for admission.
-        if self._controls is not None and not self._inspecting:
+        if self._controls is not None and not (self._end_requested or self._controls.exhausted):
             self._playing = True
             self._step_remaining = 0
+            self._sync_controls()
             self._controls.wake()
+
 
 # --------------------------------------------------------------------------------------------------
     def pause(self) -> None:
@@ -2350,6 +2523,8 @@ class StreamWorkflow(StreamTask, Workflow):
         if self._controls is not None:
             self._playing = False
             self._step_remaining = 0
+            self._sync_controls()
+
 
 # --------------------------------------------------------------------------------------------------
     def step(self) -> None:
@@ -2358,11 +2533,13 @@ class StreamWorkflow(StreamTask, Workflow):
         """
 
         # 1. Start a new budget for packets admitted after this request.
-        if self._controls is not None and not self._inspecting:
+        if self._controls is not None and not (self._end_requested or self._controls.exhausted):
             self._playing = False
             self._step_remaining = self.get_plot_settings().step_size
             self._step_generation += 1
+            self._sync_controls()
             self._controls.wake()
+
 
 # --------------------------------------------------------------------------------------------------
     def end(self) -> None:
@@ -2373,11 +2550,14 @@ class StreamWorkflow(StreamTask, Workflow):
         # 1. Release an admission or final-inspection wait.
         if self._controls is not None:
             self._end_requested = True
+            self._sync_controls()
             self._controls.wake()
+
 
 # --------------------------------------------------------------------------------------------------
     def add_helper(self, p_helper: StreamHelper):
         self._helpers.append(p_helper)
+
 
 # --------------------------------------------------------------------------------------------------
     def init_plot(self, p_figure: Figure = None, p_plot_settings: PlotSettings = None):
@@ -2388,6 +2568,7 @@ class StreamWorkflow(StreamTask, Workflow):
             for helper in self._helpers:
                 helper.init_plot()
 
+
 # --------------------------------------------------------------------------------------------------
     def _init_plot_2d(self, p_figure: Figure, p_settings: PlotSettings):
         """
@@ -2396,6 +2577,7 @@ class StreamWorkflow(StreamTask, Workflow):
         """
 
         StreamTask._init_plot_2d(self, p_figure=p_figure, p_settings=p_settings)
+
 
 # --------------------------------------------------------------------------------------------------
     def _init_plot_3d(self, p_figure: Figure, p_settings: PlotSettings):
@@ -2406,6 +2588,7 @@ class StreamWorkflow(StreamTask, Workflow):
 
         StreamTask._init_plot_3d(self, p_figure=p_figure, p_settings=p_settings)
 
+
 # --------------------------------------------------------------------------------------------------
     def _init_plot_nd(self, p_figure: Figure, p_settings: PlotSettings):
         """
@@ -2414,6 +2597,7 @@ class StreamWorkflow(StreamTask, Workflow):
         """
 
         StreamTask._init_plot_nd(self, p_figure=p_figure, p_settings=p_settings)
+
 
 # --------------------------------------------------------------------------------------------------
     def update_plot(self, p_instances: InstDict = None, **p_kwargs):
@@ -2478,6 +2662,7 @@ class StreamScenario(ScenarioBase):
             **p_kwargs,
         )
 
+
 # --------------------------------------------------------------------------------------------------
     def setup(self, **p_kwargs):
         """
@@ -2499,6 +2684,7 @@ class StreamScenario(ScenarioBase):
         )
 
         self._workflow.get_so().assign_stream(p_stream=self._stream)
+
 
 # --------------------------------------------------------------------------------------------------
     def _setup(self, p_mode, p_visualize: bool, p_logging, **p_kwargs):
@@ -2527,9 +2713,11 @@ class StreamScenario(ScenarioBase):
 
         raise NotImplementedError
 
+
 # --------------------------------------------------------------------------------------------------
     def _set_mode(self, p_mode):
         self._stream.set_mode(p_mode=p_mode)
+
 
 # --------------------------------------------------------------------------------------------------
     def _reset(self, p_seed):
@@ -2541,10 +2729,13 @@ class StreamScenario(ScenarioBase):
             self._workflow._controls.exhausted = False
             self._workflow._step_remaining = 0
             self._workflow._playing = not self._workflow.get_plot_settings().start_paused
+            self._workflow._sync_controls()
+
 
 # --------------------------------------------------------------------------------------------------
     def get_latency(self) -> timedelta:
         return None
+
 
 # --------------------------------------------------------------------------------------------------
     def _run_cycle(self):
@@ -2568,7 +2759,6 @@ class StreamScenario(ScenarioBase):
         if self._stop_requested():
             return False, False, False, False
 
-
         # 2. Handle only iterator exhaustion as the end of data.
         try:
             instance = next(self._iterator)
@@ -2586,10 +2776,10 @@ class StreamScenario(ScenarioBase):
                 self._workflow.run(p_instances={eos.id: (InstTypeNew, eos)}, p_wait=bool(tasks))
             return False, False, False, True
 
-
         # 3. Forward the complete ordinary packet.
         self._workflow.run(p_instances={instance.id: (InstTypeNew, instance)})
         return False, False, False, False
+
 
 # --------------------------------------------------------------------------------------------------
     def _stop_requested(self) -> bool:
@@ -2599,6 +2789,7 @@ class StreamScenario(ScenarioBase):
 
         # 1. Read the workflow's explicit termination signal.
         return self._workflow._end_requested
+
 
 # --------------------------------------------------------------------------------------------------
     def _init_figure(self) -> Figure:
@@ -2613,10 +2804,12 @@ class StreamScenario(ScenarioBase):
 
         return None
 
+
 # --------------------------------------------------------------------------------------------------
     def init_plot(self, p_figure: Figure = None, p_plot_settings: PlotSettings = None):
 
         self._workflow.init_plot(p_figure=p_figure, p_plot_settings=p_plot_settings)
+
 
 # --------------------------------------------------------------------------------------------------
     def update_plot(self, **p_kwargs):
@@ -2625,13 +2818,16 @@ class StreamScenario(ScenarioBase):
         """
         pass
 
+
 # --------------------------------------------------------------------------------------------------
     def remove_plot(self, p_refresh=True):
         self._workflow.remove_plot(p_refresh=p_refresh)
 
+
 # --------------------------------------------------------------------------------------------------
     def get_stream(self) -> Stream:
         return self._stream
+
 
 # --------------------------------------------------------------------------------------------------
     def get_workflow(self) -> StreamWorkflow:

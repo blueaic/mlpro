@@ -9,7 +9,7 @@
 # -- 2022-11-22  1.0.0     DA       First implementation
 # -- 2024-05-21  1.1.0     DA       Refactoring
 # -- 2024-10-29  1.1.1     DA       Refactoring
-# -- 2026-12-07  1.2.0     BA       Arrange windows and end execution with the Qt workflow controls
+# -- 2026-12-07  1.2.0     DA       Arrange windows and end execution with the Qt workflow controls
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -50,6 +50,7 @@ class MyTask(StreamTask):
     # needed for proper logging (see class mlpro.bf.various.Log)
     C_NAME = 'My stream task'
 
+
 # --------------------------------------------------------------------------------------------------
     def _run(self, p_instances: InstDict):
         pass
@@ -67,6 +68,7 @@ class MyScenario(StreamScenario):
     """
 
     C_NAME = 'Nine tasks'
+
 
 # --------------------------------------------------------------------------------------------------
     def _setup(self, p_mode, p_visualize: bool, p_logging):

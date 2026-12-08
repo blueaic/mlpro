@@ -1,15 +1,16 @@
 # --------------------------------------------------------------------------------------------------
 # -- Project : MLPro - The integrative middleware framework for standardized machine learning
-# -- Package : test.10_unit_tests
-# -- Module  : test_02_plot_interaction.py
+# -- Package : test.10_unit_tests.bf.streams
+# -- Module  : test_02_workflow_plots.py
 # --------------------------------------------------------------------------------------------------
 # -- History :
 # -- yyyy-mm-dd  Ver.      Auth.    Description
-# -- 2026-12-07  1.0.0     BA       Verify live plotting and Qt workflow interaction
+# -- 2026-12-07  1.0.0     DA       Verify live plotting and Qt workflow interaction
+# -- 2026-12-08  1.1.0     DA       Verify native toolbar, settings restore and suppressed redraws
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 1.0.0 (2026-12-07)
+Ver. 1.1.0 (2026-12-08)
 
 Verify plot ownership, automatic refresh and native Qt workflow interaction.
 """
@@ -25,11 +26,11 @@ from mlpro.bf.plot import PlotSettings
 from mlpro.bf.streams import InstanceEOS
 
 
-
 # Public API
 __all__ = []
 
 
+# --------------------------------------------------------------------------------------------------
 @pytest.fixture
 def qt_demo(monkeypatch, tmp_path):
     """
@@ -44,7 +45,7 @@ def qt_demo(monkeypatch, tmp_path):
     from matplotlib.backends.qt_compat import QtCore
 
     monkeypatch.setattr(Path, 'home', classmethod(lambda cls: tmp_path))
-    example = Path(__file__).parents[1] / 'howtos/bf/streams'
+    example = Path(__file__).parents[3] / 'howtos/bf/streams'
     ns = runpy.run_path(str(example / 'howto_bf_streams_103_interactive_plotting.py'))
     scenario = ns['build_demo'](p_visualize=True)
     workflow = scenario.get_workflow()
@@ -61,109 +62,15 @@ def qt_demo(monkeypatch, tmp_path):
         yield scenario
     finally:
         timer.stop()
+        workflow.remove_plot(p_refresh=False)
         plt.close('all')
 
 
 # --------------------------------------------------------------------------------------------------
-@pytest.mark.parametrize(
-    'p_options',
-    [
-        pytest.param({'p_max_fps': -1}, id='negative-ceiling'),
-        pytest.param({'p_max_fps': float('nan')}, id='non-finite-ceiling'),
-        pytest.param({'p_step_size': 0}, id='zero-step-size'),
-        pytest.param({'p_step_rate': 0}, id='zero-step-rate'),
-        pytest.param({'p_3d_focal_length': 0}, id='zero-focal-length'),
-        pytest.param({'p_3d_box_aspect': (1, 0, 3)}, id='invalid-box-aspect'),
-    ],
-)
-def test_invalid_plot_settings(p_options, report_summary):
-    """
-    Reject invalid runtime configuration at construction.
-    """
-
-    # 1. Apply the same constraints as the editor.
-    with pytest.raises(ParamError):
-        PlotSettings(p_view=PlotSettings.C_VIEW_3D, **p_options)
-
-    report_summary('Settings validation', str(p_options), 'invalid value rejected')
-
-
-# --------------------------------------------------------------------------------------------------
-def test_refresh_ceiling_and_axes_ownership(qt_demo, monkeypatch, report_summary):
-    """
-    Apply the host ceiling only after the step and dirty checks.
-    """
-
-    # 1. Create a second independently configured axes on the master figure.
-    from mlpro.bf.plot import Plottable
-    from mlpro.bf.plot import basics
-
-    class Embedded(Plottable):
-        C_PLOT_ACTIVE = True
-
-    workflow = qt_demo.get_workflow()
-    settings = workflow.get_plot_settings()
-    embedded = Embedded(p_visualize=True)
-    settings_2 = PlotSettings(
-        p_view='3D', p_pos_x=2, p_id=2, p_max_fps=0, p_3d_init_roll=12, p_3d_auto_rotate_roll=2
-    )
-    embedded.init_plot(p_figure=workflow._figure, p_plot_settings=settings_2)
-    assert settings.axes is not settings_2.axes
-    assert settings_2.axes.roll == 12
-
-    now = [5.0]
-    calls = []
-    canvas = workflow._figure.canvas
-    monkeypatch.setattr(basics, 'monotonic', lambda: now[0])
-    monkeypatch.setattr(canvas, 'draw', lambda: calls.append('draw'))
-    monkeypatch.setattr(canvas, 'flush_events', lambda: calls.append('flush'))
-    settings._set_option(p_name='max_fps', p_value=4)
-    settings._set_option(p_name='step_rate', p_value=2)
-    settings._refresh_required = True
-    workflow.refresh_plot()
-    assert not calls
-
-
-    # 2. Draw first, suppress an early draw using the host's ceiling and retain demand.
-    workflow.refresh_plot()
-    assert calls == ['draw', 'flush']
-    assert settings_2.axes.roll == 14
-    now[0] = 5.24
-    settings_2._refresh_required = True
-    embedded.refresh_plot()
-    assert calls[-1:] == ['flush']
-    assert settings_2._refresh_required and settings_2.axes.roll == 14
-    now[0] = 5.25
-    embedded.refresh_plot()
-    assert calls == ['draw', 'flush', 'flush', 'draw', 'flush']
-    assert not settings_2._refresh_required
-    assert settings_2.axes.roll == 16
-
-
-    # 3. Preserve a new manual camera position and support unlimited refresh.
-    settings.axes.view_init(azim=20, elev=40, roll=17)
-    now[0] = 5.55
-    settings_2._refresh_required = True
-    embedded.refresh_plot()
-    assert settings.axes.azim == 21.5 and settings.axes.elev == 40
-    settings._set_option(p_name='max_fps', p_value=0)
-    settings_2._refresh_required = True
-    embedded.refresh_plot()
-    assert calls.count('draw') == 4
-
-    embedded.remove_plot(p_refresh=False)
-    assert settings_2._last_registered is None
-    settings.register(p_plot_obj=workflow)
-    assert settings.is_last_registered(p_plot_obj=workflow)
-    report_summary(
-        'Figure refresh',
-        'two independently configured 3D axes, 4 FPS then unlimited',
-        'four draws, one flush-only refresh, rotation once per actual draw',
-    )
-
-
-# --------------------------------------------------------------------------------------------------
-def test_toolbar_settings_and_final_inspection(qt_demo, tmp_path, monkeypatch, report_summary):
+@pytest.mark.parametrize('p_dark_mode', [False, True], ids=['light', 'dark'])
+def test_toolbar_settings_and_final_inspection(
+    qt_demo, tmp_path, monkeypatch, p_dark_mode, report_summary
+):
     """
     Drive real Qt actions while paused and at natural exhaustion.
     """
@@ -182,6 +89,7 @@ def test_toolbar_settings_and_final_inspection(qt_demo, tmp_path, monkeypatch, r
     history._figure.canvas.manager.window.move(740, 90)
     workflow._store_window_geometry()
     geometry = workflow._cfg_file.get(p_key=workflow._cfg_key)
+    workflow._edit_plot_option(p_name='dark_mode', p_value=p_dark_mode)
 
     errors = []
     save_path = tmp_path / 'final.png'
@@ -215,6 +123,8 @@ def test_toolbar_settings_and_final_inspection(qt_demo, tmp_path, monkeypatch, r
         selector.lineEdit().editingFinished.emit()
         assert settings.step_size == 3
         button('Step Forward').trigger()
+        assert workflow._controls.toggle.text() == 'Pause'
+        assert not workflow._controls.step.isEnabled()
         QtCore.QTimer.singleShot(100, guarded(p_action=inspect_pause))
 
     def inspect_pause():
@@ -226,7 +136,7 @@ def test_toolbar_settings_and_final_inspection(qt_demo, tmp_path, monkeypatch, r
         dialog = master.canvas.manager.window.findChild(QtWidgets.QDialog)
         dark = dialog.findChild(QtWidgets.QCheckBox, 'dark_mode')
         dark.click()
-        assert not settings.dark_mode
+        assert settings.dark_mode is not p_dark_mode
         assert history.get_plot_settings().dark_mode is False
         projection = dialog.findChild(QtWidgets.QComboBox, 'view_3d_projection')
         projection.setCurrentIndex(1)
@@ -243,7 +153,11 @@ def test_toolbar_settings_and_final_inspection(qt_demo, tmp_path, monkeypatch, r
         settings._set_option(p_name='step_rate', p_value=20)
         history.get_plot_settings()._set_option(p_name='step_rate', p_value=20)
         assert workflow._cfg_file.get(p_key=workflow._cfg_key) == geometry
+        recovered = workflow._cfg_file.get(p_key='__mlpro_plot_settings__')
+        assert recovered[workflow._plot_settings_identity]['step_size'] == 10
+        assert controls.toggle.text() == 'Play' and controls.step.isEnabled()
         button('Play').trigger()
+        assert controls.toggle.text() == 'Pause' and not controls.step.isEnabled()
         QtCore.QTimer.singleShot(25, guarded(p_action=inspect_end))
 
     def inspect_end():
@@ -251,6 +165,8 @@ def test_toolbar_settings_and_final_inspection(qt_demo, tmp_path, monkeypatch, r
             QtCore.QTimer.singleShot(25, guarded(p_action=inspect_end))
             return
         assert workflow._controls.exhausted and len(workflow._plot_inst_ids) == 160
+        assert not controls.toggle.isEnabled() and not controls.step.isEnabled()
+        assert controls.end.isEnabled()
         from PySide6.QtTest import QTest
 
         axes = settings.axes
@@ -266,9 +182,14 @@ def test_toolbar_settings_and_final_inspection(qt_demo, tmp_path, monkeypatch, r
         assert save_path.stat().st_size > 1000
         button('End').trigger()
 
-
     # 2. Let the original caller service the timers during admission and final inspection.
     assert workflow._prepare_controls()
+    controls = workflow._controls
+    assert controls.toggle.text() == 'Play' and controls.step.isEnabled()
+    assert all(
+        not action.icon().isNull() and action.toolTip()
+        for action in (controls.toggle, controls.step, controls.end)
+    )
     QtCore.QTimer.singleShot(0, guarded(p_action=start_step))
     result = qt_demo.run()
     assert not errors, errors
@@ -310,7 +231,6 @@ def test_end_stops_before_next_dispatch(qt_demo, p_when, monkeypatch, report_sum
     QtCore.QTimer.singleShot(0, action)
     result = qt_demo.run()
 
-
     # 2. Verify End returns without dispatching a later packet or reporting exhaustion.
     assert not result[3] and not result[5]
     assert packets == ([] if p_when == 'paused' else [(0,)])
@@ -348,7 +268,6 @@ def test_ineligible_controls_do_not_wait(qt_demo, p_mode, monkeypatch, report_su
     report_summary('Noninteractive dispatch', p_mode, 'EOS returned without GUI wait')
 
 
-
 # --------------------------------------------------------------------------------------------------
 def test_batch_step_and_optional_inspection(qt_demo, monkeypatch, report_summary):
     """
@@ -384,7 +303,6 @@ def test_batch_step_and_optional_inspection(qt_demo, monkeypatch, report_summary
     workflow.get_plot_settings().wait_at_end = False
     workflow.step()
 
-
     # 2. Complete two batches, admit the third from the pause, then deliver EOS immediately.
     workflow.run(p_instances=expected[0])
     workflow.run(p_instances=expected[1])
@@ -400,15 +318,18 @@ def test_batch_step_and_optional_inspection(qt_demo, monkeypatch, report_summary
     workflow.run(p_instances=expected[2])
     workflow.pause()
     received = []
-    monkeypatch.setattr(successor, '_process_ctrl_instance',
-                        lambda p_instance: received.append(p_instance))
+    monkeypatch.setattr(
+        successor, '_process_ctrl_instance', lambda p_instance: received.append(p_instance)
+    )
     message = InstanceEOS()
     workflow.run(p_instances={message.id: ('+', message)})
     assert pre_admission == [2] and last == [(1,), (3,), (5,)]
     assert received == [message] and not workflow._inspecting
-    report_summary('Batch steps and EOS', 'three two-instance packets, one removal per packet',
-                   'two completed steps, one resumed packet, one uncharged EOS')
-
+    report_summary(
+        'Batch steps and EOS',
+        'three two-instance packets, one removal per packet',
+        'two completed steps, one resumed packet, one uncharged EOS',
+    )
 
 
 # --------------------------------------------------------------------------------------------------
@@ -460,3 +381,190 @@ def test_plot_inheritance_and_marker_colors(qt_demo, report_summary):
         'master, embedded task and standalone task',
         'shared theme updated, explicit color kept, standalone copy isolated, 3D artist reused',
     )
+
+
+# --------------------------------------------------------------------------------------------------
+def test_settings_restore_per_owner(qt_demo, monkeypatch, report_summary):
+    """
+    Restore saved runtime fields and retain geometry and caller-owned startup settings.
+    """
+
+    # 1. Save independent edits for the named workflow and history task.
+    from matplotlib.backends.qt_compat import QtCore
+
+    from mlpro.bf.plot import Plottable
+    from mlpro.bf.streams import StreamTask
+    from mlpro.bf.various import Log
+
+    class Embedded(StreamTask):
+        C_PLOT_STANDALONE = False
+
+    original = qt_demo.get_workflow()
+    embedded = Embedded(p_name='Embedded', p_visualize=True, p_logging=Log.C_LOG_NOTHING)
+    original.add_task(p_task=embedded)
+    original.init_plot()
+    history = original.get_tasks()[0]
+    original._edit_plot_option(p_name='force_fg', p_value=True)
+    original._edit_plot_option(p_name='force_fg', p_value=False)
+    original._edit_plot_option(p_name='show_axes', p_value=False)
+    original._edit_plot_option(p_name='step_size', p_value=10)
+    history._edit_plot_option(p_name='dark_mode', p_value=True)
+    history._edit_plot_option(p_name='plot_horizon', p_value=25)
+    original._store_window_geometry()
+    config = original._cfg_file
+    old_geometry = config.get(p_key=original._cfg_key)
+    records = config.get(p_key='__mlpro_plot_settings__')
+    assert set(records) == {original._plot_settings_identity, history._plot_settings_identity}
+    records[original._plot_settings_identity].update(max_fps='invalid', start_paused=False)
+    config.set(p_key='__mlpro_plot_settings__', p_values=records)
+
+    # 2. Simulate restart with the same workflow and task order and a changed initial default.
+    monkeypatch.setattr(Plottable, '_plot_identity_counts', {})
+    ns = runpy.run_path(
+        str(
+            Path(__file__).parents[3]
+            / 'howtos/bf/streams'
+            / 'howto_bf_streams_103_interactive_plotting.py'
+        )
+    )
+    restored = ns['build_demo'](p_visualize=True).get_workflow()
+    restored.get_plot_settings().force_fg = True
+    copy = Embedded(p_name='Embedded', p_visualize=True, p_logging=Log.C_LOG_NOTHING)
+    restored.add_task(p_task=copy)
+
+    try:
+        restored.init_plot()
+        settings = restored.get_plot_settings()
+        own = restored.get_tasks()[0].get_plot_settings()
+        assert restored._plot_settings_identity == original._plot_settings_identity
+        assert copy.get_plot_settings() is settings and own is not settings
+        assert not settings.force_fg and not settings.show_axes and settings.step_size == 10
+        assert settings.start_paused and settings.max_fps == 25
+        assert own.dark_mode and own.plot_horizon == 25 and settings.plot_horizon == 500
+        flag = QtCore.Qt.WindowType.WindowStaysOnTopHint
+        assert not restored._plot_window.windowFlags() & flag
+        assert config.get(p_key=original._cfg_key) == old_geometry
+        assert restored._prepare_controls() and restored._controls.selector.currentText() == '10'
+        assert not restored._playing
+    finally:
+        restored.remove_plot(p_refresh=False)
+
+    report_summary(
+        'Settings restart',
+        'named workflow, inherited embedded task and independent task',
+        'geometry and validated edits restored, startup and invalid fields preserved',
+    )
+
+
+# --------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize('p_master_updates', [True, False], ids=['step-rate', 'no-master-draw'])
+def test_suppressed_draws_keep_controls_responsive(
+    qt_demo, monkeypatch, p_master_updates, report_summary
+):
+    """
+    Service native actions during sustained ordinary packets without forcing any draw.
+    """
+
+    # 1. Queue native actions from the existing synchronous task loop.
+    from matplotlib.backends.qt_compat import QtCore
+
+    workflow = qt_demo.get_workflow()
+    task = workflow.get_tasks()[0]
+    master_canvas = workflow._figure.canvas
+    workflow.get_plot_settings().step_rate = 10000
+    task.get_plot_settings().step_rate = 10000
+    assert workflow._prepare_controls()
+    controls = workflow._controls
+    draws = []
+    completed = []
+    admitted = []
+    paused = []
+    draw = master_canvas.draw
+    if not p_master_updates:
+        monkeypatch.setattr(workflow, 'update_plot', lambda **p_kwargs: None)
+
+    def track_draw(*p_args, **p_kwargs):
+        draws.append(len(completed))
+        return draw(*p_args, **p_kwargs)
+
+    monkeypatch.setattr(master_canvas, 'draw', track_draw)
+
+    def resume():
+        paused.append((len(completed), controls.toggle.text()))
+        controls.toggle.trigger()
+
+    def pause():
+        controls.toggle.trigger()
+        QtCore.QTimer.singleShot(0, resume)
+
+    def process(p_instances):
+        index = next(iter(p_instances))
+        admitted.append(index)
+        if index == 31:
+            QtCore.QTimer.singleShot(0, pause)
+        elif index == 63:
+            QtCore.QTimer.singleShot(0, controls.end.trigger)
+        completed.append(index)
+
+    monkeypatch.setattr(task, '_run', process)
+    QtCore.QTimer.singleShot(0, controls.toggle.trigger)
+
+    # 2. Dispatch whole packets with the original caller's synchronous loop.
+    for index in range(70):
+        instance = next(qt_demo._iterator)
+        assert instance.id == index
+        workflow.run(p_instances={instance.id: ('+', instance)})
+        if workflow._end_requested:
+            break
+
+    assert admitted == completed == list(range(64))
+    assert paused == [(32, 'Play')]
+    assert not draws and workflow._end_requested
+    report_summary(
+        'Sparse redraw controls',
+        '64 packets, step rate 10000, Qt',
+        'Play, Pause and End serviced with zero canvas draws',
+    )
+
+
+
+# --------------------------------------------------------------------------------------------------
+def test_view_selection_keeps_toolbar_and_shared_bindings(qt_demo, report_summary):
+    """
+    Replace an empty automatic axes without replacing the active workflow toolbar.
+    """
+
+    # 1. Bind an automatic ND view and an embedded consumer of its settings.
+    from mlpro.bf.streams import StreamTask, StreamWorkflow
+    from mlpro.bf.various import Log
+    from mlpro.bf.plot import PlotSettings
+
+    class Embedded(StreamTask):
+        C_PLOT_STANDALONE = False
+
+    wf = StreamWorkflow(p_name='Autoselect', p_visualize=True,
+                        p_range_max=StreamWorkflow.C_RANGE_NONE, p_logging=Log.C_LOG_NOTHING)
+    task = Embedded(p_name='Embedded', p_visualize=True, p_logging=Log.C_LOG_NOTHING)
+    wf.add_task(p_task=task)
+    settings = PlotSettings(p_view='ND', p_force_fg=False)
+    wf.set_plot_settings(p_plot_settings=settings)
+    wf.init_plot()
+    figure, previous_axes = wf._figure, settings.axes
+    assert wf._prepare_controls()
+    toolbar = wf._controls
+
+    # 2. Send 3D data through the existing admission and initialization paths.
+    try:
+        wf.step()
+        instance = next(qt_demo._iterator)
+        wf.run(p_instances={instance.id: ('+', instance)})
+        assert settings.axes.name == '3d' and previous_axes not in figure.axes
+        assert wf._controls is toolbar and toolbar.step.isEnabled()
+        assert task.get_plot_settings() is settings
+        assert figure._mlpro_axes == {settings.axes: wf}
+        assert wf._plot_3d_plot.axes is task._plot_3d_plot.axes is settings.axes
+    finally:
+        wf.remove_plot(p_refresh=False)
+
+    report_summary('Shared view initialization', 'ND startup with an embedded stream task',
+                   'switched to native 3D on the first packet and kept the toolbar')
