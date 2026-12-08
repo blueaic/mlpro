@@ -182,7 +182,7 @@ def test_singleton_control_through_fanout_and_join(p_range, report_summary):
     assert root.controls == join.controls == [control]
     assert root.controls[0] is join.controls[0] is published[0] is control
     assert root.packets == join.packets == []
-    assert root.plot_calls == join.plot_calls == 1
+    assert root.plot_calls == join.plot_calls == 0
 
     # 3. Preserve dispatch and plotting callbacks for ordinary and empty input.
     ordinary = make_workflow()
@@ -191,7 +191,7 @@ def test_singleton_control_through_fanout_and_join(p_range, report_summary):
     ordinary.run(p_instances={4: (InstTypeNew, Packet(p_feature_data=None))})
     ordinary.run(p_instances={})
     assert task.packets == [(4,), ()]
-    assert task.plot_calls == 2
+    assert task.plot_calls == 0
     report_summary('Control routing', f'range {p_range}, fan-out and join', 'same instance at join')
 
 
@@ -338,6 +338,8 @@ def test_generic_task_plot_arguments_and_completion(report_summary):
             seen.append(('plot', p_kwargs))
 
     task = Probe(p_range_max=Range.C_RANGE_NONE, p_logging=Log.C_LOG_NOTHING)
+    # Explicitly install a callback to test generic lifecycle independently of headless plotting.
+    task.update_plot = Probe.update_plot.__get__(task)
     task.register_event_handler(
         p_event_id=task.C_EVENT_FINISHED,
         p_event_handler=lambda **p_kwargs: seen.append(('finished', None)),
@@ -365,6 +367,8 @@ def test_control_guard_precedes_data_plot(p_master, monkeypatch, report_summary)
     from mlpro.bf.streams import StreamShared
 
     obj = make_workflow() if p_master else StreamTask(p_logging=Log.C_LOG_NOTHING)
+    # Exercise the actual class implementation without enabling a native backend.
+    obj.update_plot = type(obj).update_plot.__get__(obj)
     obj._visualize = True
     obj._plot_initialized = True
     obj._plot_settings = PlotSettings(p_view='ND')
@@ -451,6 +455,7 @@ def test_specialized_plots_skip_control(p_kind, monkeypatch, report_summary):
     task._bound_plot = (bound_settings, None)
     task._figure = SimpleNamespace(
         _mlpro_plots={task: task._bound_plot},
+        _mlpro_axes={},
         _mlpro_last_draw=12.0,
         _mlpro_event_services=0,
         canvas=SimpleNamespace(
