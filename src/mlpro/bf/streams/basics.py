@@ -1537,6 +1537,7 @@ class StreamTask(Task):
 
         instances, first = packet
 
+
         # 2. Finalize the default view from the first ordinary instance.
         if not self._plot_initialized:
             self.init_plot()
@@ -1550,6 +1551,7 @@ class StreamTask(Task):
         ):
             self._finalize_plot_view(p_inst_ref=first[1])
             self._plot_view_finalized = True
+
 
         # 3. Forward ordinary and empty packets through the established plot call.
         Task.update_plot(self, p_instances=instances, **p_kwargs)
@@ -1577,6 +1579,7 @@ class StreamTask(Task):
 
         if p_instances is None:
             p_instances = self.get_so().get_instances(p_task_ids=[self.get_tid()])
+
 
         # 2. Route exhaustion to a final redraw without feeding controls into data plotting.
         first = next(iter(p_instances.values()), None)

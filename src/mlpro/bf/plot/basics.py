@@ -104,6 +104,7 @@ from numbers import Integral, Real
 from operator import mod
 from pathlib import Path
 from time import monotonic
+from functools import partial
 
 # MLPro imports
 from mlpro.bf.various import KWArgs
@@ -688,7 +689,7 @@ class Plottable:
             # 1.2 Visualization finally disabled
             for name, method in vars(Plottable).items():
                 if not name.startswith('_') and callable(method):
-                    setattr(self, name, self._disabled)
+                    setattr(self, name, partial(self._disabled, p_zz_return = None))
 
             return
 
@@ -808,13 +809,13 @@ class Plottable:
 
 
 # --------------------------------------------------------------------------------------------------
-    def _disabled(self, *p_args, **p_kwargs): 
+    def _disabled(self, p_zz_return, *p_args, **p_kwargs): 
         """
         Dummy method. Inactive visualization causes final redirection of all public api methods
         here. See constructor for further details.
         """
 
-        return False
+        return p_zz_return
 
 
 # --------------------------------------------------------------------------------------------------
@@ -823,7 +824,7 @@ class Plottable:
         p_figure: Figure = None,
         p_plot_settings: PlotSettings = None,
         p_window_title: str = None,
-    ) -> bool:
+    ):
         """
         Initializes the plot functionalities of the class.
 
