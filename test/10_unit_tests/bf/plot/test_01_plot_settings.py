@@ -406,15 +406,13 @@ def test_geometry_only_record_preserves_settings(qt_plot, monkeypatch, report_su
     window = qt_plot._plot_window
     window.setGeometry(29, 42, 525, 393)
     qt_plot._store_window_geometry()
-    with pytest.raises(KeyError):
-        config.get(p_key='__mlpro_plot_settings__')
+    assert 'plot_settings' not in config.get(p_key=key)
 
     # 2. Open the same window and verify that the configured defaults still apply.
     from matplotlib import pyplot as plt
 
     settings = PlotSettings(p_view='3D', p_show_grids=False, p_max_fps=15, p_force_fg=False)
     new = Visual(p_visualize=True)
-    monkeypatch.setattr(Plottable, '_plot_identity_counts', {})
     new.init_plot(p_plot_settings=settings, p_window_title=key)
     assert new._plot_window.geometry().getRect() == (29, 42, 525, 393)
     assert not settings.show_grids and settings.show_axes and settings.max_fps == 15
