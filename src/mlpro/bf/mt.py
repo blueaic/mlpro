@@ -586,7 +586,6 @@ class Task(Async, EventManager, Plottable, Persistent, KWArgs):
 
         Id.__init__(self, p_id=p_id)
 
-        self._plot_supplied_name = p_name
         if p_name is not None:
             self.set_name(p_name)
         else:
@@ -1066,17 +1065,9 @@ class Workflow(Task):
         )
 
         # 2 Init plot output on task level
-        config_parent = getattr(self, '_plot_settings_identity', None)
-        positions = {}
         for task in self._tasks:
             task_figure = None
             task_plot_settings = p_plot_settings
-            if config_parent is not None:
-                key = type(task), task._plot_supplied_name
-                position = positions.get(key, 0)
-                positions[key] = position + 1
-                task._plot_config_parent = config_parent
-                task._plot_config_position = position
 
             if task.get_visualization():
                 if not task.C_PLOT_STANDALONE:
