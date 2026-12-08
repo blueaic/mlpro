@@ -73,6 +73,9 @@ def qt_plot(monkeypatch, tmp_path):
     'p_options',
     [
         pytest.param({'p_max_fps': -1}, id='negative-ceiling'),
+        pytest.param({'p_max_instances_per_sec': -1}, id='negative-ips'),
+        pytest.param({'p_max_instances_per_sec': float('inf')}, id='non-finite-ips'),
+        pytest.param({'p_show_legend': 1}, id='non-boolean-legend'),
         pytest.param({'p_max_fps': float('nan')}, id='non-finite-ceiling'),
         pytest.param({'p_step_size': 0}, id='zero-step-size'),
         pytest.param({'p_step_rate': 0}, id='zero-step-rate'),
@@ -421,3 +424,32 @@ def test_geometry_only_record_preserves_settings(qt_plot, monkeypatch, report_su
     plt.close(figure)
     report_summary('Legacy geometry', 'geometry-only JSON, 3D viewport',
                    'restored geometry and kept initial editable fields')
+
+
+# --------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize('p_view', ['2D', '3D', 'ND'])
+def test_legend_visibility(qt_plot, p_view, report_summary):
+    """
+    Hide, rebuild and restore a native legend without replacing data artists.
+    """
+
+    figure = qt_plot._figure
+    axes = figure.add_subplot(1, 2, 2, projection='3d' if p_view == '3D' else None)
+    plot = Visual(p_visualize=True)
+    settings = PlotSettings(p_view=p_view, p_axes=axes, p_show_legend=False)
+    plot.init_plot(p_figure=figure, p_plot_settings=settings)
+    try:
+        (artist,) = axes.plot([0, 1], [1, 0], label='Data')
+        settings.create_legend(p_title='Example')
+        assert not axes.get_legend().get_visible()
+        settings.rebuild_legend()
+        assert not axes.get_legend().get_visible()
+        plot._edit_plot_option(p_name='show_legend', p_value=True)
+        assert axes.get_legend().get_visible()
+        plot._edit_plot_option(p_name='show_legend', p_value=False)
+        settings.rebuild_legend()
+        assert not axes.get_legend().get_visible()
+        assert artist.axes is axes and not settings.copy().show_legend
+        report_summary('Legend visibility', p_view, 'hide, rebuild, show and hide verified')
+    finally:
+        plot.remove_plot(p_refresh=False)
