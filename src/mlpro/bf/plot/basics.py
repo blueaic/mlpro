@@ -1227,7 +1227,7 @@ class Plottable:
         if settings is not p_figure._mlpro_settings:
             p_figure._mlpro_settings = settings
             if settings is not None:
-                p_figure.set_facecolor('#202124' if settings.dark_mode else 'white')
+                p_figure.set_facecolor('black' if settings.dark_mode else 'white')
                 if self._plot_backend.C_EDITABLE_SETTINGS:
                     self._plot_backend.set_foreground(
                         p_figure=p_figure, p_enabled=settings.force_fg
@@ -1323,7 +1323,7 @@ class Plottable:
         axes = settings.axes
         if p_name in (None, 'dark_mode'):
             text = '#e8eaed' if settings.dark_mode else '#222222'
-            axes.set_facecolor('#27292d' if settings.dark_mode else 'white')
+            axes.set_facecolor('black' if settings.dark_mode else 'white')
             axes.tick_params(colors=text)
             axes.title.set_color(text)
             for axis in (axes.xaxis, axes.yaxis):
@@ -1341,7 +1341,7 @@ class Plottable:
                 for axis in (axes.xaxis, axes.yaxis, axes.zaxis):
                     axis.line.set_color(text)
                     axis.set_pane_color(
-                        (0.18, 0.19, 0.21, 0.9) if settings.dark_mode else (0.95, 0.95, 0.95, 0.5)
+                        (0.0, 0.0, 0.0, 0.0) if settings.dark_mode else (0.95, 0.95, 0.95, 0.5)
                     )
 
         if p_name in (None, 'show_axes'):
@@ -1440,7 +1440,7 @@ class Plottable:
         for figure in figures:
             if figure._mlpro_settings is settings:
                 if p_name == 'dark_mode':
-                    figure.set_facecolor('#202124' if settings.dark_mode else 'white')
+                    figure.set_facecolor('black' if settings.dark_mode else 'white')
                 elif p_name == 'force_fg':
                     self._plot_backend.set_foreground(p_figure=figure, p_enabled=settings.force_fg)
 
