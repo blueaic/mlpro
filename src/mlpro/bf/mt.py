@@ -1,96 +1,95 @@
-## -------------------------------------------------------------------------------------------------
-## -- Project : MLPro - The integrative middleware framework for standardized machine learning
-## -- Package : mlpro.bf
-## -- Module  : mt
-## -------------------------------------------------------------------------------------------------
-## -- History :
-## -- yyyy-mm-dd  Ver.      Auth.    Description
-## -- 2022-08-27  0.0.0     DA       Creation 
-## -- 2022-09-10  0.1.0     DA       Initial class definition
-## -- 2022-09-30  0.5.0     DA       Implementation of classes Range, Shared, Async
-## -- 2022-10-04  1.0.0     DA       Implementation of classes Task, Workflow
-## -- 2022-10-06  1.0.1     DA       Class Task: event definition as string
-## -- 2022-10-09  1.1.0     DA       Class Shared: systematics for results
-## -- 2022-10-12  1.1.1     DA       Replaced package multiprocessing (pickle) by multiprocess (dill)
-## -- 2022-10-31  1.2.0     DA       Class Task, Workflow: plot functionality added
-## -- 2022-11-04  1.2.1     DA       Class Workflow: corrections
-## -- 2022-11-07  1.2.2     DA       Classes Async, Task, Workflow: corrections/refactoring
-## -- 2022-11-12  1.2.3     DA       Bugfix in method Task.run()
-## -- 2022-11-17  1.3.0     DA       - Class Task: extensions on plotting
-## --                                - Bugfix in method Workflow.init_plot()
-## -- 2022-11-18  1.3.1     DA       Method Workflow._init_figure: support of different backend types
-## -- 2022-11-22  1.3.2     DA       Class Async, Task, Workflow: corrections on plotting
-## -- 2022-12-08  1.4.0     DA       - Classes Task, Workflow: bugfixes in plot methods
-## --                                - Class Task: replaced method set_num_predecessors() by 
-## --                                  set_predecessors()
-## -- 2022-12-10  1.4.1     DA       - Moved method _init_figure from class Workflow to Task
-## --                                - Method Task._init_figure: added support of backend TkAgg
-## -- 2022-12-16  1.5.0     DA       Class Task: new method _get_custom_run_method()
-## -- 2022-12-28  1.6.0     DA       Refactoring of plot settings
-## -- 2022-12-29  1.7.0     DA       Refactoring of plot settings
-## -- 2022-12-30  1.7.1     DA       Bugfix in method Task._get_plot_host_tag()
-## -- 2023-01-01  1.8.0     DA       Refactoring of plot settings
-## -- 2023-02-15  1.8.1     DA       Class Task: changed default range to C_RANGE_THREAD
-## -- 2023-03-27  1.9.0     DA       Class Task: added parent class Persistent
-## -- 2024-01-05  1.9.1     DA       Class Task: bugfix in __init__() regarding name generation
-## -- 2024-05-31  1.9.2     DA       Class Task: new exception rule for MacOs in meth. init_plot()
-## -- 2024-06-17  2.0.0     DA       Class Workflow: new method get_tasks()
-## -- 2024-06-18  2.1.0     DA       Class Task: new parent class KWArgs
-## -- 2024-10-07  2.2.0     DA       Classes Task, Workflow: new method reset()
-## -- 2024-11-10  2.2.0     DA       Refactoring of class Workflow regarding plotting
-## -- 2024-11-11  2.3.0     DA       Class Task:
-## --                                - new method _on_finished()
-## --                                - redefinition of method _raise_event()
-## -- 2024-12-10  2.3.1     DA       - Method Task.init_plot(): refactoring
-## --                                - Method Workflow.init_plot(): Bugfix and optimization
-## -- 2024-12-11  2.4.0     DA       New method Workflow.remove_plot()
-## -- 2025-07-18  2.5.0     DA       Refactoring
-## -- 2025-10-09  2.6.0     DA       Method Async._create_so(): additional parameter p_kwargs
-## -- 2026-09-29  2.7.0     DA       Method Async.__init__(): additional parameter p_kwargs
-## -- 2026-10-05  2.8.0     DA       Refactoring
-## -- 2026-11-19  2.9.0     DA       Refactoring/tuning:
-## --                                - Class Async: parent Log removed
-## --                                - Method Async._start_async(): tuning
-## --                                - Class Async: thread-safe task registration and waiting
-## -------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
+# -- Project : MLPro - The integrative middleware framework for standardized machine learning
+# -- Package : mlpro.bf
+# -- Module  : mt
+# --------------------------------------------------------------------------------------------------
+# -- History :
+# -- yyyy-mm-dd  Ver.      Auth.    Description
+# -- 2022-08-27  0.0.0     DA       Creation
+# -- 2022-09-10  0.1.0     DA       Initial class definition
+# -- 2022-09-30  0.5.0     DA       Implementation of classes Range, Shared, Async
+# -- 2022-10-04  1.0.0     DA       Implementation of classes Task, Workflow
+# -- 2022-10-06  1.0.1     DA       Class Task: event definition as string
+# -- 2022-10-09  1.1.0     DA       Class Shared: systematics for results
+# -- 2022-10-12  1.1.1     DA       Replaced package multiprocessing (pickle) by multiprocess (dill)
+# -- 2022-10-31  1.2.0     DA       Class Task, Workflow: plot functionality added
+# -- 2022-11-04  1.2.1     DA       Class Workflow: corrections
+# -- 2022-11-07  1.2.2     DA       Classes Async, Task, Workflow: corrections/refactoring
+# -- 2022-11-12  1.2.3     DA       Bugfix in method Task.run()
+# -- 2022-11-17  1.3.0     DA       - Class Task: extensions on plotting
+# --                                - Bugfix in method Workflow.init_plot()
+# -- 2022-11-18  1.3.1     DA       Method Workflow._init_figure: support of different backend types
+# -- 2022-11-22  1.3.2     DA       Class Async, Task, Workflow: corrections on plotting
+# -- 2022-12-08  1.4.0     DA       - Classes Task, Workflow: bugfixes in plot methods
+# --                                - Class Task: replaced method set_num_predecessors() by
+# --                                  set_predecessors()
+# -- 2022-12-10  1.4.1     DA       - Moved method _init_figure from class Workflow to Task
+# --                                - Method Task._init_figure: added support of backend TkAgg
+# -- 2022-12-16  1.5.0     DA       Class Task: new method _get_custom_run_method()
+# -- 2022-12-28  1.6.0     DA       Refactoring of plot settings
+# -- 2022-12-29  1.7.0     DA       Refactoring of plot settings
+# -- 2022-12-30  1.7.1     DA       Bugfix in method Task._get_plot_host_tag()
+# -- 2023-01-01  1.8.0     DA       Refactoring of plot settings
+# -- 2023-02-15  1.8.1     DA       Class Task: changed default range to C_RANGE_THREAD
+# -- 2023-03-27  1.9.0     DA       Class Task: added parent class Persistent
+# -- 2024-01-05  1.9.1     DA       Class Task: bugfix in __init__() regarding name generation
+# -- 2024-05-31  1.9.2     DA       Class Task: new exception rule for MacOs in meth. init_plot()
+# -- 2024-06-17  2.0.0     DA       Class Workflow: new method get_tasks()
+# -- 2024-06-18  2.1.0     DA       Class Task: new parent class KWArgs
+# -- 2024-10-07  2.2.0     DA       Classes Task, Workflow: new method reset()
+# -- 2024-11-10  2.2.0     DA       Refactoring of class Workflow regarding plotting
+# -- 2024-11-11  2.3.0     DA       Class Task:
+# --                                - new method _on_finished()
+# --                                - redefinition of method _raise_event()
+# -- 2024-12-10  2.3.1     DA       - Method Task.init_plot(): refactoring
+# --                                - Method Workflow.init_plot(): Bugfix and optimization
+# -- 2024-12-11  2.4.0     DA       New method Workflow.remove_plot()
+# -- 2025-07-18  2.5.0     DA       Refactoring
+# -- 2025-10-09  2.6.0     DA       Method Async._create_so(): additional parameter p_kwargs
+# -- 2026-09-29  2.7.0     DA       Method Async.__init__(): additional parameter p_kwargs
+# -- 2026-10-05  2.8.0     DA       Refactoring
+# -- 2026-11-19  2.9.0     DA       Refactoring/tuning:
+# --                                - Class Async: parent Log removed
+# --                                - Method Async._start_async(): tuning
+# --                                - Class Async: thread-safe task registration and waiting
+# -- 2026-12-07  2.10.0    DA       Honor explicit plot settings and allow control dispatch without
+# --                                - data plots
+# -- 2026-12-08  2.11.0    DA       Preserve plot call order and key task settings by workflow
+# --------------------------------------------------------------------------------------------------
 
 """
-Ver. 2.9.0 (2026-11-19)
+Ver. 2.11.0 (2026-12-08)
 
 This module provides classes for multitasking with optional interprocess communication (IPC) based
 on shared objects. Multitasking in MLPro combines multrithreading and multiprocessing and simplifies
 parallel programming.
 
 Annotation to multitasking: Standard Python package multiprocessing uses pickle for serialization.
-This leads to problems with more complex objects. That was the reason to opt for the more flexible 
+This leads to problems with more complex objects. That was the reason to opt for the more flexible
 package multiprocess, which is a fork of multiprocessing and uses dill for serialization.
 
 See also: https://stackoverflow.com/questions/40234771/replace-pickle-in-python-multiprocessing-lib
 """
 
-
+# Python imports
 import threading as mt
 import multiprocess as mp
 from multiprocess.managers import BaseManager
 
+# MLPro imports
 from mlpro.bf.exceptions import *
 from mlpro.bf.various import *
 from mlpro.bf.events import *
 from mlpro.bf.plot import Figure, PlotSettings, Plottable
 
 
-
-# Export list for public API
-__all__ = [ 'Range',
-            'Shared',
-            'Async',
-            'Task',
-            'Workflow' ]
+# Public API
+__all__ = ['Range', 'Shared', 'Async', 'Task', 'Workflow']
 
 
 
-## -------------------------------------------------------------------------------------------------
-## -------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 class Range:
     """
     Property class that defines the possible ranges of asynchronous execution supported by MLPro.
@@ -98,7 +97,7 @@ class Range:
     Parameters
     ----------
     p_range : int
-        Range of asynchonicity 
+        Range of asynchonicity
 
     Attributes
     ----------
@@ -109,23 +108,24 @@ class Range:
     C_RANGE_PROCESS : int
         Asynchronous execution as separate process within the current machine.
     C_VALID_RANGES : list
-        List of valid ranges.        
+        List of valid ranges.
     """
 
     # Possible ranges
-    C_RANGE_NONE        = 0  
-    C_RANGE_THREAD      = 1  
-    C_RANGE_PROCESS     = 2  
+    C_RANGE_NONE = 0
+    C_RANGE_THREAD = 1
+    C_RANGE_PROCESS = 2
 
-    C_VALID_RANGES      = [ C_RANGE_NONE, C_RANGE_THREAD, C_RANGE_PROCESS ] 
+    C_VALID_RANGES = [C_RANGE_NONE, C_RANGE_THREAD, C_RANGE_PROCESS]
 
-## -------------------------------------------------------------------------------------------------
-    def __init__(self, p_range:int=C_RANGE_PROCESS):
-        if p_range not in self.C_VALID_RANGES: raise ParamError
-        self._range:int = p_range
+# --------------------------------------------------------------------------------------------------
+    def __init__(self, p_range: int = C_RANGE_PROCESS):
+        if p_range not in self.C_VALID_RANGES:
+            raise ParamError
+        self._range: int = p_range
 
 
-## -------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
     def get_range(self) -> int:
         return self._range
 
@@ -133,47 +133,48 @@ class Range:
 
 
 
-## -------------------------------------------------------------------------------------------------
-## -------------------------------------------------------------------------------------------------
-class Shared (Range): 
+# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
+class Shared(Range):
     """
-    Template class for shared objects. It is ready to use and the default class for IPC. It provides 
+    Template class for shared objects. It is ready to use and the default class for IPC. It provides
     elementary mechanisms for access control and messaging.
 
     It is also possible to inherit and enrich a child class for special needs but please beware that
     at least in multiprocessing mode (p_range=Range.C_RANGE_PROCESS) a direct access to attributes
-    is not possible. Child classes should generally provide suitable methods for access to attribues.
+    is not possible. Child classes should generally provide suitable methods for access to
+    attribues.
 
     Parameters
     ----------
     p_range : int
-        Range of asynchonicity 
+        Range of asynchonicity
     """
 
-    C_MSG_TYPE_DATA     = 0
-    C_MSG_TYPE_TERM     = 1
+    C_MSG_TYPE_DATA = 0
+    C_MSG_TYPE_TERM = 1
 
-## -------------------------------------------------------------------------------------------------
-    def __init__(self, p_range:int=Range.C_RANGE_PROCESS):
+# --------------------------------------------------------------------------------------------------
+    def __init__(self, p_range: int = Range.C_RANGE_PROCESS):
 
         Range.__init__(self, p_range=p_range)
 
-        if p_range in [ self.C_RANGE_NONE, self.C_RANGE_THREAD ]:
-            self._lock_obj  = mt.Lock()
+        if p_range in [self.C_RANGE_NONE, self.C_RANGE_THREAD]:
+            self._lock_obj = mt.Lock()
 
         elif p_range == self.C_RANGE_PROCESS:
-            self._lock_obj  = mp.Lock()
+            self._lock_obj = mp.Lock()
 
         else:
             raise ParamError
 
-        self._locking_task  = None
-        self._active_tasks  = []
-        self._results       = {}
+        self._locking_task = None
+        self._active_tasks = []
+        self._results = {}
 
 
-## -------------------------------------------------------------------------------------------------
-    def lock(self, p_tid=None, p_timeout:float=None) -> bool: 
+# --------------------------------------------------------------------------------------------------
+    def lock(self, p_tid=None, p_timeout: float = None) -> bool:
         """
         Locks the shared object for a specific process.
 
@@ -188,29 +189,33 @@ class Shared (Range):
         True, if shared object was locked successfully. False otherwise.
         """
 
-        if p_tid == self._locking_task: return True
+        if p_tid == self._locking_task:
+            return True
 
         if p_timeout is None:
-            if not self._lock_obj.acquire(): return False
+            if not self._lock_obj.acquire():
+                return False
         else:
-            if not self._lock_obj.acquire(timeout=p_timeout): return False
+            if not self._lock_obj.acquire(timeout=p_timeout):
+                return False
 
         self._locking_task = p_tid
         return True
 
 
-## -------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
     def unlock(self):
         """
         Unlocks the shared object.
         """
 
-        if self._locking_task is None: return
+        if self._locking_task is None:
+            return
         self._locking_task = None
         self._lock_obj.release()
 
 
-## -------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
     def checkin(self, p_tid):
         """
         Registers a task.
@@ -226,7 +231,7 @@ class Shared (Range):
         self.unlock()
 
 
-## -------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
     def checkout(self, p_tid):
         """
         Unregisters a task.
@@ -245,11 +250,11 @@ class Shared (Range):
         self.unlock()
 
 
-## -------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
     def add_result(self, p_tid, p_result):
         """
         Adds a result for a task.
- 
+
         Parameters
         ----------
         p_tid
@@ -263,7 +268,7 @@ class Shared (Range):
         self.unlock()
 
 
-## -------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
     def get_result(self, p_tid):
         """
         Returns the result data of a task.
@@ -282,7 +287,7 @@ class Shared (Range):
         return self._results.get(p_tid)
 
 
-## -------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
     def get_results(self):
         """
         Returns reference to internal dictionary of results
@@ -296,7 +301,7 @@ class Shared (Range):
         return self._results
 
 
-## -------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
     def clear_results(self):
         """
         Clears internal dictionary of results
@@ -308,9 +313,9 @@ class Shared (Range):
 
 
 
-## -------------------------------------------------------------------------------------------------
-## -------------------------------------------------------------------------------------------------
-class Async (Range):
+# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
+class Async(Range):
     """
     Property class that enables child classes to run sub-tasks asynchronously. Depending on the
     given range a task can be executed as a separate thread in the same process or a separate
@@ -326,34 +331,28 @@ class Async (Range):
         Optional parameters for a shared object.
     """
 
-## -------------------------------------------------------------------------------------------------
-    def __init__( self,
-                  p_range_max:int=Range.C_RANGE_PROCESS,
-                  p_class_shared=None,
-                  **p_kwargs ):
+# --------------------------------------------------------------------------------------------------
+    def __init__(self, p_range_max: int = Range.C_RANGE_PROCESS, p_class_shared=None, **p_kwargs):
 
         Range.__init__(self, p_range=p_range_max)
 
-        self._async_tasks      = []
+        self._async_tasks = []
         self._async_tasks_lock = mt.Lock()
-        self._mpmanager   = None
-        self._so : Shared = None 
+        self._mpmanager = None
+        self._so: Shared = None
 
         if p_class_shared is not None:
             self._class_shared = p_class_shared
-            self._so           = self._create_so( p_range = p_range_max, 
-                                                  p_class_shared = self._class_shared,
-                                                  **p_kwargs )
+            self._so = self._create_so(
+                p_range=p_range_max, p_class_shared=self._class_shared, **p_kwargs
+            )
 
 
-## -------------------------------------------------------------------------------------------------
-    def _create_so( self, 
-                    p_range:int, 
-                    p_class_shared,
-                    **p_kwargs ) -> Shared:
+# --------------------------------------------------------------------------------------------------
+    def _create_so(self, p_range: int, p_class_shared, **p_kwargs) -> Shared:
         """
         Internal use. Creates a suitable shared object for the given range.
-    
+
         Parameters
         ----------
         p_range : int
@@ -370,10 +369,9 @@ class Async (Range):
         """
 
         if p_class_shared is not None:
-
             # Instantiation of shared object
-            if p_range in [ self.C_RANGE_NONE, self.C_RANGE_THREAD ]:
-               so = p_class_shared( p_range = p_range, **p_kwargs)
+            if p_range in [self.C_RANGE_NONE, self.C_RANGE_THREAD]:
+                so = p_class_shared(p_range=p_range, **p_kwargs)
 
             elif p_range == self.C_RANGE_PROCESS:
                 if self._mpmanager is None:
@@ -386,15 +384,15 @@ class Async (Range):
             else:
                 raise NotImplementedError
 
-            self._range = min( self._range, so.get_range() )
+            self._range = min(self._range, so.get_range())
             return so
 
         else:
             return None
 
 
-## -------------------------------------------------------------------------------------------------
-    def get_so(self) -> Shared: 
+# --------------------------------------------------------------------------------------------------
+    def get_so(self) -> Shared:
         """
         Returns the associated shared object.
 
@@ -407,10 +405,11 @@ class Async (Range):
         return self._so
 
 
-## -------------------------------------------------------------------------------------------------
-    def assign_so(self, p_so:Shared):
+# --------------------------------------------------------------------------------------------------
+    def assign_so(self, p_so: Shared):
         """
-        Assigns an existing shared object to the task. The task takes over the range of asynchronicity
+        Assigns an existing shared object to the task. The task takes over the range of
+        asynchronicity
         of the shared object if it is less than the current one of the task.
 
         Parameters
@@ -419,15 +418,12 @@ class Async (Range):
             Shared object.
         """
 
-        self._so    = p_so
-        self._range = min( self._range, self._so.get_range() )
+        self._so = p_so
+        self._range = min(self._range, self._so.get_range())
 
 
-## -------------------------------------------------------------------------------------------------
-    def _start_async( self, 
-                      p_target,
-                      p_range:int=None,
-                      **p_kwargs ) -> int:
+# --------------------------------------------------------------------------------------------------
+    def _start_async(self, p_target, p_range: int = None, **p_kwargs) -> int:
         """
         Starts a method or a new instance of a given class asynchronously. If neither a method nor a
         class is specified, a new instance of the current class is created asynchronously.
@@ -435,10 +431,13 @@ class Async (Range):
         Parameters
         ----------
         p_target
-            A class, method or function to be executed (a)synchronously depending on the actual range
+            A class, method or function to be executed (a)synchronously depending on the actual
+            range
         p_range : int
-            Optional deviating range of asynchonicity. See class Range. Default is None what means that the maximum
-            range defined during instantiation is taken. Otherwise the minimum range of both is taken.
+            Optional deviating range of asynchonicity. See class Range. Default is None what means
+            that the maximum
+            range defined during instantiation is taken. Otherwise the minimum range of both is
+            taken.
         p_kwargs : dictionary
             Parameters to be handed over to asynchonous method/instance
 
@@ -452,12 +451,10 @@ class Async (Range):
         if p_range is None:
             range_run = self._range
         else:
-            range_run = min( self._range, p_range )
-
+            range_run = min(self._range, p_range)
 
         # 2 Execution depending on range of asynchronity
         if range_run == self.C_RANGE_THREAD:
-
             # 2.1 Execute as new thread
             task = mt.Thread(target=p_target, kwargs=p_kwargs, group=None)
             with self._async_tasks_lock:
@@ -469,12 +466,10 @@ class Async (Range):
                     raise
 
         elif range_run == self.C_RANGE_NONE:
-
             # 2.2 Execute synchronously
             p_target(**p_kwargs)
 
         elif range_run == self.C_RANGE_PROCESS:
-
             # 2.3 Execute as new process
             task = mp.Process(target=p_target, kwargs=p_kwargs, group=None)
             with self._async_tasks_lock:
@@ -484,17 +479,16 @@ class Async (Range):
                 except BaseException:
                     self._async_tasks.remove(task)
                     raise
-            
+
         else:
             # 2.4 Unknown range of asynchonicity
             raise NotImplementedError
-   
 
         # 3 Returns actual range of asynchonicity
-        return range_run         
+        return range_run
 
 
-## -------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
     def wait_async_tasks(self):
         """
         Waits until all currently registered asynchronous tasks have finished.
@@ -514,23 +508,24 @@ class Async (Range):
             task.join()
 
 
-## -------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
     def __del__(self):
         try:
-            self._mpmanager.shutdown()       
+            self._mpmanager.shutdown()
         except:
-            pass 
+            pass
 
 
 
 
 
-## -------------------------------------------------------------------------------------------------
-## -------------------------------------------------------------------------------------------------
-class Task (Async, EventManager, Plottable, Persistent, KWArgs): 
+# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
+class Task(Async, EventManager, Plottable, Persistent, KWArgs):
     """
     Template class for a task, that can run things - and even itself - asynchronously in a thread
-    or process. Tasks can run standalone or as part of a workflow (see class Workflow). The integrated
+    or process. Tasks can run standalone or as part of a workflow (see class Workflow). The
+    integrated
     event manager allows callbacks on specific events inside the same process(!).
 
     Parameters
@@ -545,7 +540,7 @@ class Task (Async, EventManager, Plottable, Persistent, KWArgs):
         On value C_AUTORUN_RUN method run() is called imediately during instantiation.
         On vaule C_AUTORUN_LOOP method run_loop() is called.
         Value C_AUTORUN_NONE (default) causes an object instantiation without starting further
-        actions.    
+        actions.
     p_class_shared
         Optional class for a shared object (class Shared or a child class of Shared)
     p_event_config : EventConfig, optional
@@ -560,32 +555,34 @@ class Task (Async, EventManager, Plottable, Persistent, KWArgs):
         Further optional keyword arguments.
     """
 
-    C_TYPE              = 'Task'
+    C_TYPE = 'Task'
 
-    C_AUTORUN_NONE      = 0
-    C_AUTURUN_RUN       = 1
-    C_AUTORUN_LOOP      = 2
+    C_AUTORUN_NONE = 0
+    C_AUTURUN_RUN = 1
+    C_AUTORUN_LOOP = 2
 
-    C_EVENT_FINISHED    = 'FINISHED'
+    C_EVENT_FINISHED = 'FINISHED'
 
-## -------------------------------------------------------------------------------------------------
-    def __init__( self, 
-                  p_id = None, 
-                  p_name : str = None,
-                  p_range_max : int = Async.C_RANGE_THREAD, 
-                  p_autorun = C_AUTORUN_NONE,
-                  p_class_shared = None, 
-                  p_event_config : EventConfig = None,
-                  p_visualize : bool = False,
-                  p_logging = Log.C_LOG_ALL,
-                  **p_kwargs ):
+# --------------------------------------------------------------------------------------------------
+    def __init__(
+        self,
+        p_id=None,
+        p_name: str = None,
+        p_range_max: int = Async.C_RANGE_THREAD,
+        p_autorun=C_AUTORUN_NONE,
+        p_class_shared=None,
+        p_event_config: EventConfig = None,
+        p_visualize: bool = False,
+        p_logging=Log.C_LOG_ALL,
+        **p_kwargs,
+    ):
 
         KWArgs.__init__(self, **p_kwargs)
 
         self._predecessor_tasks = []
-        self._predecessor_ids   = []
-        self._num_predecessors  = 0
-        self._ctr_predecessors  = 0
+        self._predecessor_ids = []
+        self._num_predecessors = 0
+        self._ctr_predecessors = 0
 
         Id.__init__(self, p_id=p_id)
 
@@ -593,36 +590,36 @@ class Task (Async, EventManager, Plottable, Persistent, KWArgs):
             self.set_name(p_name)
         else:
             self.set_name(str(self.get_id()))
-            
-        Async.__init__( self, p_range_max = p_range_max, p_class_shared = p_class_shared )
-        EventManager.__init__( self, p_event_config = p_event_config )
-        Plottable.__init__( self, p_visualize = p_visualize )
-        Persistent.__init__( self, p_id = p_id, p_logging = p_logging )
+
+        Async.__init__(self, p_range_max=p_range_max, p_class_shared=p_class_shared)
+        EventManager.__init__(self, p_event_config=p_event_config)
+        Plottable.__init__(self, p_visualize=p_visualize)
+        Persistent.__init__(self, p_id=p_id, p_logging=p_logging)
 
         self._custom_run_method = self._get_custom_run_method()
         self._autorun(p_autorun=p_autorun, p_kwargs=self._kwargs)
 
 
-## -------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
     def _get_custom_run_method(self):
         return self._run
 
 
-## -------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
     def get_tid(self):
         """
         Returns unique task id.
         """
 
         return self.get_id()
-    
 
-## -------------------------------------------------------------------------------------------------
+
+# --------------------------------------------------------------------------------------------------
     def reset(self, **p_kwargs):
         pass
 
 
-## -------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
     def _autorun(self, p_autorun, **p_kwargs):
         """
         Internal method to automate a single or looped run.
@@ -633,7 +630,7 @@ class Task (Async, EventManager, Plottable, Persistent, KWArgs):
             On value C_AUTORUN_RUN method run() is called imediately during instantiation.
             On vaule C_AUTORUN_LOOP method run_loop() is called.
             Value C_AUTORUN_NONE (default) causes an object instantiation without starting further
-            actions.    
+            actions.
         p_kwargs : dict
             Further parameters handed over to method run().
         """
@@ -644,8 +641,8 @@ class Task (Async, EventManager, Plottable, Persistent, KWArgs):
             self.run_loop(p_kwargs=p_kwargs)
 
 
-## -------------------------------------------------------------------------------------------------
-    def run(self, p_range:int=None, p_wait:bool=False, **p_kwargs):
+# --------------------------------------------------------------------------------------------------
+    def run(self, p_range: int = None, p_wait: bool = False, **p_kwargs):
         """
         Executes the task specific actions implemented in custom method _run(). At the end event
         C_EVENT_FINISHED is raised to start subsequent actions (p_wait=True).
@@ -653,8 +650,10 @@ class Task (Async, EventManager, Plottable, Persistent, KWArgs):
         Parameters
         ----------
         p_range : int
-            Optional deviating range of asynchonicity. See class Range. Default is None what means that the maximum
-            range defined during instantiation is taken. Oterwise the minimum range of both is taken.
+            Optional deviating range of asynchonicity. See class Range. Default is None what means
+            that the maximum
+            range defined during instantiation is taken. Oterwise the minimum range of both is
+            taken.
         p_wait : bool
             If True, the method waits until all (a)synchronous tasks are finished.
         p_kwargs : dict
@@ -664,7 +663,7 @@ class Task (Async, EventManager, Plottable, Persistent, KWArgs):
         if p_range is None:
             self._range_run = self._range
         else:
-            self._range_run = min( p_range, self._range )
+            self._range_run = min(p_range, self._range)
 
         if self._range_run == self.C_RANGE_NONE:
             self.log(Log.C_LOG_TYPE_S, 'Started synchronously')
@@ -673,15 +672,17 @@ class Task (Async, EventManager, Plottable, Persistent, KWArgs):
         else:
             self.log(Log.C_LOG_TYPE_S, 'Started as new process')
 
-        self._start_async( p_target=self._run_async, p_range=self._range_run, **p_kwargs )
+        self._start_async(p_target=self._run_async, p_range=self._range_run, **p_kwargs)
 
-        if p_wait: self.wait_async_tasks()
-        
+        if p_wait:
+            self.wait_async_tasks()
 
-## -------------------------------------------------------------------------------------------------
-    def _run_async(self, **p_kwargs):
+
+# --------------------------------------------------------------------------------------------------
+    def _run_async(self, **p_kwargs) -> None:
         """
-        Internally used by method run(). It runs the custom method _run() and raises event C_EVENT_FINISHED.
+        Internally used by method run(). It runs the custom method _run() and raises event
+        C_EVENT_FINISHED.
 
         Parameters
         ----------
@@ -689,13 +690,13 @@ class Task (Async, EventManager, Plottable, Persistent, KWArgs):
             Custom parameters.
         """
 
-        if self._so is not None: 
+        if self._so is not None:
             self._so.checkin(p_tid=self._id)
             self.log(Log.C_LOG_TYPE_I, 'Checked in to shared object')
 
         self._custom_run_method(**p_kwargs)
 
-        if self._so is not None: 
+        if self._so is not None:
             self._so.checkout(p_tid=self.get_tid())
             self.log(Log.C_LOG_TYPE_I, 'Checked out from shared object')
 
@@ -703,13 +704,16 @@ class Task (Async, EventManager, Plottable, Persistent, KWArgs):
 
         self.log(Log.C_LOG_TYPE_S, 'Stopped')
 
-        self._raise_event( self.C_EVENT_FINISHED, Event(p_raising_object=self, p_range=self._range_run, p_wait=False) )
+        self._raise_event(
+            self.C_EVENT_FINISHED,
+            Event(p_raising_object=self, p_range=self._range_run, p_wait=False),
+        )
 
 
-## -------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
     def _run(self, **p_kwargs):
         """
-        Custom method that is called (asynchronously) by method run(). 
+        Custom method that is called (asynchronously) by method run().
 
         Parameters
         ----------
@@ -720,7 +724,7 @@ class Task (Async, EventManager, Plottable, Persistent, KWArgs):
         raise NotImplementedError
 
 
-## -------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
     def run_loop(self, **p_kwargs):
         """
         Executes method run() in a loop, until a message of type Shared.C_MSG_TYPE_TERM is sent to
@@ -731,22 +735,25 @@ class Task (Async, EventManager, Plottable, Persistent, KWArgs):
         p_kwargs : dict
             Parameters for method run()
         """
-        
+
         while True:
             self.run(p_kwargs=p_kwargs)
 
             if self._so is not None:
-                msg_type, = self._so.receive_message( p_tid=self.get_tid(), p_msg_type=Shared.C_MSG_TYPE_TERM )
-                if msg_type is not None: break
+                (msg_type,) = self._so.receive_message(
+                    p_tid=self.get_tid(), p_msg_type=Shared.C_MSG_TYPE_TERM
+                )
+                if msg_type is not None:
+                    break
 
 
-## -------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
     def get_predecessors(self) -> list:
         return self._predecessor_tasks
 
 
-## -------------------------------------------------------------------------------------------------
-    def set_predecessors(self, p_predecessor_tasks:list ):
+# --------------------------------------------------------------------------------------------------
+    def set_predecessors(self, p_predecessor_tasks: list):
         """
         Used by class Workflow to inform a task about it's number of predecessor tasks. See method
         run_on_event().
@@ -758,7 +765,7 @@ class Task (Async, EventManager, Plottable, Persistent, KWArgs):
         """
 
         self._predecessor_tasks = p_predecessor_tasks
-        self._predecessor_ids   = []
+        self._predecessor_ids = []
 
         for task in self._predecessor_tasks:
             self._predecessor_ids.append(task.get_tid())
@@ -766,7 +773,7 @@ class Task (Async, EventManager, Plottable, Persistent, KWArgs):
         self._num_predecessors = self._ctr_predecessors = len(self._predecessor_ids)
 
 
-## -------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
     def _raise_event(self, p_event_id: EventId, p_event_object: Event):
         """
         Raises a task event and forwards it to all registered handlers.
@@ -782,11 +789,12 @@ class Task (Async, EventManager, Plottable, Persistent, KWArgs):
             Event object carrying the event context.
         """
 
-        if p_event_id == self.C_EVENT_FINISHED: self._on_finished()
+        if p_event_id == self.C_EVENT_FINISHED:
+            self._on_finished()
         EventManager._raise_event(self, p_event_id, p_event_object)
 
 
-## -------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
     def _on_finished(self):
         """
         Custom hook that is called immediately before :attr:`C_EVENT_FINISHED` is dispatched.
@@ -794,7 +802,7 @@ class Task (Async, EventManager, Plottable, Persistent, KWArgs):
         pass
 
 
-## -------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
     def run_on_event(self, p_event_id: EventId, p_event_object: Event):
         """
         Event handler that starts the task after predecessor events.
@@ -811,7 +819,7 @@ class Task (Async, EventManager, Plottable, Persistent, KWArgs):
         """
 
         if p_event_id == self.C_EVENT_FINISHED:
-            if self._ctr_predecessors > 1: 
+            if self._ctr_predecessors > 1:
                 # Execution of method run() is delayed until the last predecessor task in a workflow
                 # has finished
                 self._ctr_predecessors -= 1
@@ -823,20 +831,18 @@ class Task (Async, EventManager, Plottable, Persistent, KWArgs):
         self.run(**p_event_object.get_data())
 
 
-## -------------------------------------------------------------------------------------------------
-    def init_plot( self, 
-                   p_figure: Figure = None, 
-                   p_plot_settings : PlotSettings = None,
-                   p_window_title: str = None ):
+# --------------------------------------------------------------------------------------------------
+    def init_plot(
+        self,
+        p_figure: Figure = None,
+        p_plot_settings: PlotSettings = None,
+        p_window_title: str = None,
+    ):
         try:
-            if ( not self.C_PLOT_ACTIVE ) or ( not self._visualize ): return
+            if (not self.C_PLOT_ACTIVE) or (not self._visualize):
+                return
         except:
             return
-
-        try:
-            if self._plot_initialized: return
-        except:
-            pass
 
         self.log(Log.C_LOG_TYPE_S, 'Init plot')
 
@@ -850,16 +856,16 @@ class Task (Async, EventManager, Plottable, Persistent, KWArgs):
         else:
             title = 'MLPro: ' + self.C_TYPE + ' ' + self.get_name() + ' (' + view + ')'
 
-        Plottable.init_plot( self,
-                             p_figure=p_figure, 
-                             p_plot_settings=p_plot_settings,
-                             p_window_title=title )
+        Plottable.init_plot(
+            self, p_figure=p_figure, p_plot_settings=p_plot_settings, p_window_title=title
+        )
 
 
-## -------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
     def update_plot(self, **p_kwargs):
         try:
-            if ( not self.C_PLOT_ACTIVE ) or ( not self._visualize ): return
+            if (not self.C_PLOT_ACTIVE) or (not self._visualize):
+                return
         except:
             return
 
@@ -870,12 +876,13 @@ class Task (Async, EventManager, Plottable, Persistent, KWArgs):
 
 
 
-## -------------------------------------------------------------------------------------------------
-## -------------------------------------------------------------------------------------------------
-class Workflow (Task): 
+# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
+class Workflow(Task):
     """
-    Ready-to-use container class for task groups. Objects of type Task (or inherited) can be added and
-    chained to sequences or hierarchies of tasks. 
+    Ready-to-use container class for task groups. Objects of type Task (or inherited) can be added
+    and
+    chained to sequences or hierarchies of tasks.
 
     Parameters
     ----------
@@ -892,38 +899,42 @@ class Workflow (Task):
     p_kwargs : dict
         Further optional named parameters handed over to every task within.
     """
-    
-    C_TYPE          = 'Workflow'
-    C_NAME          = ''
 
-## -------------------------------------------------------------------------------------------------
-    def __init__( self, 
-                  p_name:str=None,
-                  p_range_max=Async.C_RANGE_THREAD, 
-                  p_class_shared=None, 
-                  p_visualize:bool=False,
-                  p_logging=Log.C_LOG_ALL, 
-                  **p_kwargs ):
+    C_TYPE = 'Workflow'
+    C_NAME = ''
 
-        self._tasks             = []
-        self._entry_tasks       = []
-        self._final_tasks       = []
-        self._first_run         = True
+# --------------------------------------------------------------------------------------------------
+    def __init__(
+        self,
+        p_name: str = None,
+        p_range_max=Async.C_RANGE_THREAD,
+        p_class_shared=None,
+        p_visualize: bool = False,
+        p_logging=Log.C_LOG_ALL,
+        **p_kwargs,
+    ):
 
-        self._finished          = mt.Event()
+        self._tasks = []
+        self._entry_tasks = []
+        self._final_tasks = []
+        self._first_run = True
+
+        self._finished = mt.Event()
         self._finished.clear()
 
-        Task.__init__( self, 
-                       p_name=p_name,
-                       p_range_max=p_range_max,
-                       p_autorun=self.C_AUTORUN_NONE,
-                       p_class_shared=p_class_shared,
-                       p_visualize=p_visualize,
-                       p_logging=p_logging,
-                       **p_kwargs )
+        Task.__init__(
+            self,
+            p_name=p_name,
+            p_range_max=p_range_max,
+            p_autorun=self.C_AUTORUN_NONE,
+            p_class_shared=p_class_shared,
+            p_visualize=p_visualize,
+            p_logging=p_logging,
+            **p_kwargs,
+        )
 
 
-## -------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
     def switch_logging(self, p_logging):
         """
         Sets log level for the workflow and all tasks inside.
@@ -935,11 +946,12 @@ class Workflow (Task):
         """
 
         Task.switch_logging(self, p_logging=p_logging)
-        for task in self._tasks: task.switch_logging(p_logging=p_logging)
+        for task in self._tasks:
+            task.switch_logging(p_logging=p_logging)
 
 
-## -------------------------------------------------------------------------------------------------
-    def add_task(self, p_task:Task, p_pred_tasks:list=None):
+# --------------------------------------------------------------------------------------------------
+    def add_task(self, p_task: Task, p_pred_tasks: list = None):
         """
         Adds a task to the workflow.
 
@@ -954,7 +966,6 @@ class Workflow (Task):
         # 1 Info log
         self.log(Log.C_LOG_TYPE_I, 'Adding task "' + p_task.get_name() + '"')
 
-
         # 2 Plausibility checks
 
         # 2.1 Check: task already added?
@@ -967,44 +978,49 @@ class Workflow (Task):
             self.log(Log.C_LOG_TYPE_E, 'Please do not add further tasks after the first run')
             raise ParamError
 
-
         # 3 New task is prepared for workflow operation
         p_task.switch_logging(self._level)
         p_task.assign_so(self._so)
-
 
         # 4 Register task and its event handler to all predecessor tasks
         self._tasks.append(p_task)
         self._final_tasks.append(p_task)
 
-        if ( p_pred_tasks is None ) or ( len(p_pred_tasks) == 0 ):
+        if (p_pred_tasks is None) or (len(p_pred_tasks) == 0):
             self._entry_tasks.append(p_task)
 
         else:
-            p_task.set_predecessors( p_predecessor_tasks=p_pred_tasks )
+            p_task.set_predecessors(p_predecessor_tasks=p_pred_tasks)
 
             if self._range > self.C_RANGE_THREAD:
-                self.log(Log.C_LOG_TYPE_W, 'Predecessor relations are event-based and not yet supported beyond multithreading. Range is reduced')
+                self.log(
+                    Log.C_LOG_TYPE_W,
+                    'Predecessor relations are event-based and not yet supported beyond '
+                    'multithreading. Range is reduced',
+                )
                 self._range = self.C_RANGE_THREAD
-                
-            for t_pred in p_pred_tasks: 
-                t_pred.register_event_handler(p_event_id=self.C_EVENT_FINISHED, p_event_handler=p_task.run_on_event)
-                if t_pred in self._final_tasks: self._final_tasks.remove(t_pred)
+
+            for t_pred in p_pred_tasks:
+                t_pred.register_event_handler(
+                    p_event_id=self.C_EVENT_FINISHED, p_event_handler=p_task.run_on_event
+                )
+                if t_pred in self._final_tasks:
+                    self._final_tasks.remove(t_pred)
 
 
-## -------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
     def get_tasks(self) -> list:
         return self._tasks
 
 
-## -------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
     def reset(self, **p_kwargs):
         for task in self._tasks:
             task.reset(**p_kwargs)
 
 
-## -------------------------------------------------------------------------------------------------
-    def _get_plot_host_task(self, p_task : Task) -> Task:
+# --------------------------------------------------------------------------------------------------
+    def _get_plot_host_task(self, p_task: Task) -> Task:
         plot_host = None
 
         for task in p_task.get_predecessors():
@@ -1018,13 +1034,15 @@ class Workflow (Task):
             return plot_host
 
 
-## -------------------------------------------------------------------------------------------------
-    def init_plot( self, 
-                   p_figure:Figure=None, 
-                   p_plot_settings : PlotSettings = None,
-                   p_window_title: str = None ):
+# --------------------------------------------------------------------------------------------------
+    def init_plot(
+        self,
+        p_figure: Figure = None,
+        p_plot_settings: PlotSettings = None,
+        p_window_title: str = None,
+    ):
         """
-        Initializes the plot of a workflow. The method creates a host figure for all tasks if no 
+        Initializes the plot of a workflow. The method creates a host figure for all tasks if no
         external host figure is parameterized. The sub-plots of the tasks are autmatically arranged
         within the host figure.
 
@@ -1035,80 +1053,84 @@ class Workflow (Task):
         p_figure : Matplotlib.figure.Figure, optional
             Optional MatPlotLib host figure, where the plot shall be embedded. The default is None.
         p_plot_settings : PlotSettings
-            Optional plot settings. If None, the default view is plotted (see attribute C_PLOT_DEFAULT_VIEW).
+            Optional plot settings. If None, the default view is plotted (see attribute
+            C_PLOT_DEFAULT_VIEW).
         p_window_title : str
             Optional window title.
         """
 
         # 1 Init plot output on workflow level (if activated)
-        Task.init_plot( self,
-                        p_figure = p_figure, 
-                        p_plot_settings = p_plot_settings,
-                        p_window_title = p_window_title )
+        Task.init_plot(
+            self, p_figure=p_figure, p_plot_settings=p_plot_settings, p_window_title=p_window_title
+        )
 
-      
         # 2 Init plot output on task level
         for task in self._tasks:
-
-            task_figure        = None
+            task_figure = None
             task_plot_settings = p_plot_settings
 
             if task.get_visualization():
-
                 if not task.C_PLOT_STANDALONE:
                     plot_host = self._get_plot_host_task(p_task=task)
                 else:
                     plot_host = self
 
-                ps = plot_host.get_plot_settings()
-                if ps is None: ps = p_plot_settings
+                explicit_settings = task.get_plot_settings()
+                ps = explicit_settings
+                if ps is None:
+                    ps = plot_host.get_plot_settings() or p_plot_settings
 
                 if task.C_PLOT_STANDALONE:
                     # Task plots in a separate figure (=window)
-                    if ps is not None:
+                    if explicit_settings is not None:
+                        task_plot_settings = explicit_settings
+                    elif ps is not None:
                         task_plot_settings = ps.copy()
+                        task_plot_settings.axes = None
+                        task_plot_settings.pos_x = task_plot_settings.pos_y = 1
+                        task_plot_settings.id = 1
                     else:
-                        task_plot_settings = PlotSettings( p_view = self.C_PLOT_DEFAULT_VIEW )
-
-                    task_plot_settings.axes  = None
-                    task_plot_settings.pos_x = 1
-                    task_plot_settings.pos_y = 1
-                    task_plot_settings.id    = 1
+                        task_plot_settings = PlotSettings(p_view=self.C_PLOT_DEFAULT_VIEW)
 
                 else:
                     # Task plots embedded in the predecessor/workflow figure/subplot
                     task_figure = plot_host._figure
                     task_plot_settings = ps
-                
-            task.init_plot( p_figure=task_figure,
-                            p_plot_settings=task_plot_settings )
 
+            task.init_plot(p_figure=task_figure, p_plot_settings=task_plot_settings)
 
         # 3 Initial refresh of workflow window
         if self.get_visualization() and self._plot_own_figure:
             self._figure.canvas.draw()
-            self._figure.canvas.flush_events()
+            self._service_plot_events()
 
 
-## -------------------------------------------------------------------------------------------------
-    def remove_plot(self, p_refresh = True):
+# --------------------------------------------------------------------------------------------------
+    def remove_plot(self, p_refresh=True):
         for task in self._tasks:
-            task.remove_plot( p_refresh=p_refresh )
+            task.remove_plot(p_refresh=p_refresh)
 
         return super().remove_plot(p_refresh)
-    
 
-## -------------------------------------------------------------------------------------------------
-    def run(self, p_range:int=None, p_wait:bool=False, **p_kwargs):
+
+# --------------------------------------------------------------------------------------------------
+    def run(
+        self,
+        p_range: int = None,
+        p_wait: bool = False,
+        **p_kwargs,
+    ) -> None:
         """
-        Executes all tasks of the workflow. At the end event C_EVENT_FINISHED is raised to start 
+        Executes all tasks of the workflow. At the end event C_EVENT_FINISHED is raised to start
         subsequent actions (p_wait=True).
 
         Parameters
         ----------
         p_range : int
-            Optional deviating range of asynchonicity. See class Range. Default is None what means that 
-            the maximum range defined during instantiation is taken. Oterwise the minimum range of both 
+            Optional deviating range of asynchonicity. See class Range. Default is None what means
+            that
+            the maximum range defined during instantiation is taken. Oterwise the minimum range of
+            both
             is taken.
         p_wait : bool
             If True, the method waits until all (a)synchronous tasks are finished.
@@ -1119,12 +1141,11 @@ class Workflow (Task):
         # 1 Intro
         self._finished.clear()
 
-
         # 2 Determine the scope of asynchronicity
         if p_range is None:
             range_run = self._range
         else:
-            range_run = min( p_range, self._range )
+            range_run = min(p_range, self._range)
 
         if range_run == self.C_RANGE_NONE:
             self.log(Log.C_LOG_TYPE_S, 'Started synchronously')
@@ -1133,37 +1154,37 @@ class Workflow (Task):
         else:
             self.log(Log.C_LOG_TYPE_S, 'Started as new process')
 
-
         # 3 Prepare inner task structure for first run
         if self._first_run:
             for t_final in self._final_tasks:
-                t_final.register_event_handler(p_event_id=self.C_EVENT_FINISHED, p_event_handler=self.event_forwarder)
+                t_final.register_event_handler(
+                    p_event_id=self.C_EVENT_FINISHED, p_event_handler=self.event_forwarder
+                )
 
             self._first_run = False
 
         self._ctr_final_tasks = len(self._final_tasks)
 
-
         # 4 Update plot of workflow
         self.update_plot(**p_kwargs)
 
-
         # 5 Execution of all tasks within the workflow
-        for task in self._entry_tasks: 
-            task.run( p_range=range_run, **p_kwargs )
+        for task in self._entry_tasks:
+            task.run(p_range=range_run, **p_kwargs)
 
-        if p_wait: self.wait_async_tasks()
+        if p_wait:
+            self.wait_async_tasks()
 
 
-## -------------------------------------------------------------------------------------------------
-    def event_forwarder(self, p_event_id, p_event_object:Event):
+# --------------------------------------------------------------------------------------------------
+    def event_forwarder(self, p_event_id, p_event_object: Event):
         """
         Internally used to raise event C_EVENT_FINISHED on workflow level if all final tasks have
         been finished.
 
         Parameters
         ----------
-        p_event_id 
+        p_event_id
             Event id.
         p_event_object : Event
             Event object with further context informations.
@@ -1174,10 +1195,10 @@ class Workflow (Task):
         else:
             self.log(Log.C_LOG_TYPE_S, 'Stopped')
             self._finished.set()
-            self._raise_event( self.C_EVENT_FINISHED, Event(p_raising_object=self) )
+            self._raise_event(self.C_EVENT_FINISHED, Event(p_raising_object=self))
 
 
-## -------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
     def wait_async_tasks(self):
         """
         Waits until all tasks are finished.

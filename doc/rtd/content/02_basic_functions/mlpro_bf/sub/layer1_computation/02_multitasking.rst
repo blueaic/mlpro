@@ -67,6 +67,16 @@ check MLPro functionalities in multiprocessing mode on MacOS-based computers ver
 multithreading.
 
 
+Task and workflow plots
+-----------------------
+
+A visual workflow initializes its master figure and task plots before processing. A task may
+own a standalone figure or embed its output in a predecessor's figure. Explicit task settings
+take precedence over inherited settings. See :ref:`DataPlotting` for ownership, synchronous
+refresh and backend selection. Supported synchronous Qt stream workflows can pause at the
+workflow entry point while the native event loop continues to service the plots. See
+:ref:`target_bf_streams_processing_01` for packet admission and termination.
+
 **Cross reference**
 
 - :ref:`Howto BF-MT-001: Multitasking - Parallel algorithms <Howto BF MT 001>`

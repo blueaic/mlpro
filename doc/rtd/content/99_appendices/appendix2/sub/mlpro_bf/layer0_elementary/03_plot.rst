@@ -1,6 +1,12 @@
 .. _target_api_bf_plot:
+
 BF-PLOT - Plotting and Visualization
 ====================================
+
+See :ref:`DataPlotting` for backend selection, figure ownership, independent axes and grids,
+camera controls and per-owner settings persistence. The host's ``p_max_fps`` sets the minimum
+interval between automatic draw starts after the step-rate and pending-change checks. A
+suppressed draw retains pending changes.
 
 .. image:: images/MLPro-BF-Plot_class_diagram.drawio.png
    :scale: 50%
