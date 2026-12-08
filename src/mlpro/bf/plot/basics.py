@@ -82,10 +82,13 @@
 # --                                - settings
 # -- 2026-12-08  3.8.0     DA       Persist plot settings and reconcile live bindings
 # --                                - Measure draw starts and flush pending figures at exhaustion
+# -- 2026-12-09  3.9.0     DA       Refactoring class Plottable
+# --                                - inactive visualization redirects all api methods to _disabled()
+# --                                - checks for active visualization removed from numerous methods
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 3.8.0 (2026-12-08)
+Ver. 3.9.0 (2026-12-09)
 
 This module provides various classes related to data plotting.
 
@@ -674,6 +677,15 @@ class Plottable:
 # --------------------------------------------------------------------------------------------------
     def __init__(self, p_visualize: bool = False):
 
+        # 0 Inactive visualization finally turns off all public api methods
+        if not p_visualize:
+            for name in dir(self):
+                if not name.startswith('_'):
+                    if callable(getattr(self, name)):
+                        setattr(self, name, self._disabled)
+            return
+
+
         # 1 Initialize attributes needed (even in 'dark' mode)
         self._visualize = p_visualize and self.C_PLOT_ACTIVE
         self._plot_settings: PlotSettings = None
@@ -686,6 +698,7 @@ class Plottable:
         if not self._visualize:
             return
 
+
         # 2 Initialize further attributes
         self.plot_detail_level = self.C_PLOT_DETAIL_LEVEL
         self._plot_initialized: bool = False
@@ -694,6 +707,7 @@ class Plottable:
         self._plot_color = None
         self._figure: Figure = None
         self._plot_window = None
+
 
         # 3 Initialize MLPro's backend object
         backend = matplotlib.get_backend()
@@ -706,6 +720,7 @@ class Plottable:
                 + backend
                 + '" is not yet supported by MLPro. Please contact the team on GitHub.'
             )
+
 
         # 4 Initialize related configuration file
         self._cfg_file = ConfigFile(
@@ -798,6 +813,16 @@ class Plottable:
 
 
 # --------------------------------------------------------------------------------------------------
+    def _disabled(self, *p_args, **p_kwargs): 
+        """
+        Dummy method. Inactive visualization causes final redirection of all public api methods
+        here. See constructor for further details.
+        """
+
+        return False
+
+
+# --------------------------------------------------------------------------------------------------
     def init_plot(
         self,
         p_figure: Figure = None,
@@ -817,10 +842,7 @@ class Plottable:
 
         """
 
-        # 1 Plot functionality turned on? Initialization already called?
-        if not self.get_visualization():
-            return
-
+        # 1 Initialization already called?
         try:
             if (p_plot_settings.detail_level > 0) and (
                 p_plot_settings.detail_level < self.plot_detail_level
@@ -1058,14 +1080,7 @@ class Plottable:
         Internal use.
         """
 
-        # 1 Plot functionality turned on?
-        if not self.get_visualization():
-            return
-
-        if (not self._plot_settings.force_fg) or (self._figure is None):
-            return
-
-        # 2 Call internal custom method
+        if (not self._plot_settings.force_fg) or (self._figure is None): return
         self._plot_backend.figure_force_foreground(p_figure=self._figure)
 
 
@@ -1075,16 +1090,12 @@ class Plottable:
         Refreshes the plot.
         """
 
-        # 1. Only a visualized plot can request a redraw.
-        if not self.get_visualization():
-            return
-
-        # 2. Maintain the existing step-rate counter.
+        # 1. Maintain the existing step-rate counter.
         self._plot_settings._plot_step_counter = mod(
             self._plot_settings._plot_step_counter + 1, self._plot_settings.step_rate
         )
 
-        # 3. Check demand and the ceiling for this figure before changing its camera.
+        # 2. Check demand and the ceiling for this figure before changing its camera.
         settings = self._plot_settings
         figure = self._figure
         if settings._plot_step_counter != 0 or not settings._refresh_required:
@@ -1098,7 +1109,7 @@ class Plottable:
                 self._service_plot_events()
                 return
 
-        # 4. Advance each axes once and render in the established draw/flush order.
+        # 3. Advance each axes once and render in the established draw/flush order.
         for axes, owner in figure._mlpro_axes.items():
             axes_settings = owner.get_plot_settings()
             if axes_settings.view_3d_depthshade is not None:
@@ -1577,16 +1588,13 @@ class Plottable:
             Implementation-specific plot data and/or parameters.
         """
 
-        # 0 Plot functionality turned on?
-        if not self.get_visualization():
-            return
-
-            # 1 Plot already initialized?
+        # 1 Plot already initialized?
         try:
             if not self._plot_initialized:
                 self.init_plot()
         except:
             self.init_plot()
+
 
         # 2 Check the assigned/required detail level
         if (self._plot_settings.detail_level > 0) and (
@@ -1594,12 +1602,14 @@ class Plottable:
         ):
             return
 
+
         # 3 Call of all required plot methods
         view = self._plot_settings.view
         result = self._plot_methods[view][1](p_settings=self._plot_settings, **p_kwargs)
         self._plot_settings._refresh_required = (
             self._plot_settings._refresh_required or (result is None) or result
         )
+
 
         # 4 The last plotting object for the figure refreshs the plot
         if self._plot_settings.is_last_registered(p_plot_obj=self):
