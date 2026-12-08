@@ -28,8 +28,10 @@ Synchronous updates
 -------------------
 
 An update changes the relevant Matplotlib artists during the processing call.
-``p_step_rate`` controls how often a dirty plot can ask for a draw. ``p_max_fps=25.0`` limits
-automatic draws per figure after that check. Set it to zero to disable the ceiling.
+``p_step_rate`` and pending changes determine when a plot can request a draw. The figure
+host's ``p_max_fps`` then sets the minimum interval between automatic draw starts. The
+first eligible draw proceeds immediately. At the default 25 FPS, the interval is 40 ms.
+A draw that takes 60 ms already covers that interval. Set the limit to zero to disable it.
 When the step rate, dirty check or refresh ceiling suppresses a draw, Qt still processes events.
 An eligible interactive workflow also services its master canvas after a packet if the canvas
 received no event service during dispatch. A skipped draw preserves pending changes.

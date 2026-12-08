@@ -7,6 +7,7 @@
 # -- yyyy-mm-dd  Ver.      Auth.    Description
 # -- 2026-12-07  1.0.0     DA       Verify stream control propagation and termination
 # -- 2026-12-08  1.1.0     DA       Verify immutable controls in the task and plot lifecycles
+# --                                - Check specialized and headless exhaustion paths
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -203,7 +204,7 @@ def test_singleton_control_through_fanout_and_join(p_range, report_summary):
         pytest.param(3, 2, 2, id='cycle-limit'),
     ],
 )
-def test_eos_once_per_reset(p_length, p_cycle_limit, p_expected, report_summary):
+def test_eos_once_per_reset(p_length, p_cycle_limit, p_expected, monkeypatch, report_summary):
     """
     Send EOS once at exhaustion and omit it at a cycle limit.
     """
@@ -212,6 +213,10 @@ def test_eos_once_per_reset(p_length, p_cycle_limit, p_expected, report_summary)
     workflow = make_workflow()
     task = RecordingTask(p_name='sink')
     workflow.add_task(p_task=task)
+    for plot in (task, workflow):
+        monkeypatch.setattr(
+            plot, '_draw_pending_plot', lambda: pytest.fail('Headless EOS requested a draw')
+        )
     scenario = TestScenario(
         p_mode=Mode.C_MODE_SIM,
         p_cycle_limit=p_cycle_limit,
@@ -438,13 +443,35 @@ def test_specialized_plots_skip_control(p_kind, monkeypatch, report_summary):
             OAStreamTask, 'update_plot', lambda self, **p_kwargs: calls.append(p_kwargs)
         )
 
-    # 2. The guard stops the override before reaching any specialized decoration.
+    # 2. Exercise an initialized figure's pending redraw before specialized decoration.
+    from types import SimpleNamespace
+
+    draws = []
+    bound_settings = SimpleNamespace(_refresh_required=True)
+    task._bound_plot = (bound_settings, None)
+    task._figure = SimpleNamespace(
+        _mlpro_plots={task: task._bound_plot},
+        _mlpro_last_draw=12.0,
+        _mlpro_event_services=0,
+        canvas=SimpleNamespace(
+            draw=lambda: draws.append('draw'), flush_events=lambda: draws.append('flush')
+        ),
+    )
+    other = InstanceControl()
+    task.update_plot(p_instances={other.id: (InstTypeNew, other)})
+    assert bound_settings._refresh_required and not draws
+
     control = InstanceEOS()
     packet = {control.id: (InstTypeNew, control)}
     task.update_plot(p_instances=packet)
+    assert draws == ['draw', 'flush'] and not bound_settings._refresh_required
     task.get_so().reset(p_instances=packet)
     task.update_plot()
-    assert not calls
+    assert draws == ['draw', 'flush']
+    bound_settings._refresh_required = True
+    task.update_plot()
+    assert draws == ['draw', 'flush', 'draw', 'flush']
+    assert task._figure._mlpro_last_draw == 12.0 and not calls
     if p_kind != 'change-detector':
         task.update_plot(p_instances={})
         assert calls
@@ -452,5 +479,5 @@ def test_specialized_plots_skip_control(p_kind, monkeypatch, report_summary):
     report_summary(
         'Specialized plot control guard',
         p_kind,
-        'explicit and shared controls suppressed before specialized plotting',
+        'explicit and shared EOS drew pending changes, other controls stayed neutral',
     )

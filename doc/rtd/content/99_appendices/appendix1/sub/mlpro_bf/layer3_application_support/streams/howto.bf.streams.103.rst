@@ -13,8 +13,9 @@ a separate feature-history window. Both are visible before the first packet is d
    independently.
 3. Use the native **Play/Pause** action to run or hold the next packet. Drag within the 3D view
    to change the camera. Auto-rotation continues from that view on subsequent automatic redraws.
-4. Let the source finish, or select **End** to finish early. After natural exhaustion, use the
-   native **Save** action before selecting **End**.
+4. Let the source finish, or select **End** to finish early. At natural exhaustion, windows
+   with pending changes redraw immediately. With final inspection enabled, use the native
+   **Save** action before selecting **End**.
 5. Restart the example. The named windows restore their geometry, camera projection, axes and
    grid settings, history and step size. The workflow begins paused as before.
 
@@ -32,8 +33,9 @@ Workflow and plots
                                            JSON
 
 The Qt toolbar changes admission on the original graphical user interface thread. An end-of-stream
-control travels through the same graph without consuming a step. Each window in this example has
-independent settings in the same file. See :ref:`DataPlotting` and
+control travels through the same graph without consuming a step. The final redraw also occurs
+when the final-wait setting is off. Each window has independent settings in the same file.
+See :ref:`DataPlotting` and
 :ref:`target_bf_streams_processing_01` for configuration and execution details.
 
 .. literalinclude:: ../../../../../../../../../test/howtos/bf/streams/howto_bf_streams_103_interactive_plotting.py

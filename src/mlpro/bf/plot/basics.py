@@ -81,6 +81,7 @@
 # -- 2026-12-07  3.7.0     DA       Add figure refresh ceilings, local themes and native camera
 # --                                - settings
 # -- 2026-12-08  3.8.0     DA       Persist plot settings and reconcile live bindings
+# --                                - Measure draw starts and flush pending figures at exhaustion
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -178,7 +179,8 @@ class PlotSettings(KWArgs):
     detail_level : int
         Current plot detail level.
     p_max_fps : float, optional
-        Automatic draws per figure per second. Zero disables the ceiling. Default is 25.
+        Automatic draws per figure per second, measured between draw starts. Zero disables the
+        ceiling. Default is 25.
     p_dark_mode : bool, optional
         Use local dark colors when True. Default is False.
     p_show_axes : bool, optional
@@ -1124,9 +1126,31 @@ class Plottable:
         Matplotlib.
         """
 
-        # 1. Timestamp the render itself before servicing pending GUI events.
-        self._figure.canvas.draw()
+        # 1. Record the start of the automatic draw before rendering and servicing events.
         self._figure._mlpro_last_draw = monotonic()
+        self._figure.canvas.draw()
+        self._service_plot_events()
+
+
+# --------------------------------------------------------------------------------------------------
+    def _draw_pending_plot(self) -> None:
+        """
+        Draw pending changes on this figure without advancing automatic refresh state.
+        """
+
+        # 1. A live figure can have pending updates from any of its bindings.
+        if getattr(self, '_bound_plot', None) is None:
+            return
+
+        figure = self._figure
+        if not any(settings._refresh_required for settings, _ in figure._mlpro_plots.values()):
+            return
+
+
+        # 2. Clear the rendered state before servicing GUI callbacks.
+        figure.canvas.draw()
+        for settings, _ in figure._mlpro_plots.values():
+            settings._refresh_required = False
         self._service_plot_events()
 
 

@@ -104,6 +104,7 @@
 # -- 2026-12-07  3.7.0     DA       Add stream control instances, packet stepping and end of stream
 # --                                - handling
 # -- 2026-12-08  3.8.0     DA       Handle immutable controls and service Qt between packets
+# --                                - Redraw pending plots at natural exhaustion
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -1557,7 +1558,7 @@ class StreamTask(Task):
 # --------------------------------------------------------------------------------------------------
     def _get_data_plot_packet(self, p_instances: InstDict | None) -> tuple | None:
         """
-        Resolve the plot input and exclude visual-ineligible runs and control messages.
+        Resolve plot input and draw pending changes for end-of-stream messages.
 
         Parameters
         ----------
@@ -1577,9 +1578,11 @@ class StreamTask(Task):
         if p_instances is None:
             p_instances = self.get_so().get_instances(p_task_ids=[self.get_tid()])
 
-        # 2. Control messages never enter numeric view selection or appearance updates.
+        # 2. Route exhaustion to a final redraw without feeding controls into data plotting.
         first = next(iter(p_instances.values()), None)
         if first is not None and isinstance(first[1], InstanceControl):
+            if isinstance(first[1], InstanceEOS):
+                self._draw_pending_plot()
             return None
 
         return p_instances, first
@@ -2403,17 +2406,23 @@ class StreamWorkflow(StreamTask, Workflow):
 
         Workflow.run(self, p_range=p_range, p_wait=p_wait)
 
-        # 3. Charge completed steps and let EOS enter inspection directly.
+        # 3. Event-driven helpers receive no packets through the workflow graph.
+        eos = self._visualize and control and isinstance(first[1], InstanceEOS)
+        if eos:
+            for helper in self._helpers:
+                helper._draw_pending_plot()
+
+
+        # 4. Charge completed steps and let EOS enter inspection directly.
         if interactive:
             if self._figure._mlpro_event_services == event_services:
                 self._service_plot_events()
-            if control and isinstance(first[1], InstanceEOS):
+            if eos:
                 self._controls.exhausted = True
                 self._sync_controls()
                 if self.get_plot_settings().wait_at_end and not self._end_requested:
                     self._inspecting = True
                     try:
-                        self._draw_final_plots()
                         while not self._end_requested:
                             self._controls.wait()
                     finally:
@@ -2422,23 +2431,6 @@ class StreamWorkflow(StreamTask, Workflow):
                 self._step_remaining -= 1
                 if not self._step_remaining:
                     self._sync_controls()
-
-
-# --------------------------------------------------------------------------------------------------
-    def _draw_final_plots(self) -> None:
-        """
-        Display retained changes before final inspection.
-        """
-
-        # 1. Draw each figure with pending data once without advancing its camera.
-        pending = set()
-        for plot in (self, *self.get_tasks(), *self._helpers):
-            settings = plot.get_plot_settings()
-            if settings is not None and settings._refresh_required and plot._figure is not None:
-                pending.add(plot._figure)
-        for figure in pending:
-            figure.canvas.draw()
-            figure.canvas.flush_events()
 
 
 # --------------------------------------------------------------------------------------------------

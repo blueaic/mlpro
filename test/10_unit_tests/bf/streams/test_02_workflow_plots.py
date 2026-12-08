@@ -7,6 +7,7 @@
 # -- yyyy-mm-dd  Ver.      Auth.    Description
 # -- 2026-12-07  1.0.0     DA       Verify live plotting and Qt workflow interaction
 # -- 2026-12-08  1.1.0     DA       Verify native toolbar, settings restore and suppressed redraws
+# --                                - Verify final redraw of tasks, master and helpers
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -266,6 +267,91 @@ def test_ineligible_controls_do_not_wait(qt_demo, p_mode, monkeypatch, report_su
     workflow.run(p_instances={0: ('+', InstanceEOS())}, p_wait=True)
     assert workflow._controls is None
     report_summary('Noninteractive dispatch', p_mode, 'EOS returned without GUI wait')
+
+
+# --------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize('p_mode', ['hidden-controls', 'no-final-wait'])
+def test_eos_redraws_pending_figures(qt_demo, p_mode, report_summary):
+    """
+    Draw pending figures once, even when the session cannot enter final inspection.
+    """
+
+    # 1. Configure a separate helper window and another binding to the history figure.
+    from mlpro.bf.streams import InstanceControl, StreamHelper
+    from mlpro.bf.various import Log
+
+    class VisualHelper(StreamHelper):
+        C_PLOT_ACTIVE = True
+
+    workflow = qt_demo.get_workflow()
+    history = workflow.get_tasks()[0]
+    history_settings = history.get_plot_settings()
+    shared = VisualHelper(p_logging=Log.C_LOG_NOTHING)
+    separate = VisualHelper(p_window_title='Event-driven helper', p_logging=Log.C_LOG_NOTHING)
+    shared_settings = PlotSettings(p_view=history_settings.view, p_axes=history_settings.axes)
+    shared.init_plot(p_figure=history._figure, p_plot_settings=shared_settings)
+    separate.init_plot(p_plot_settings=PlotSettings(p_view='2D'))
+    workflow.add_helper(p_helper=shared)
+    workflow.add_helper(p_helper=separate)
+
+    master_settings = workflow.get_plot_settings()
+    master_settings.show_controls = p_mode != 'hidden-controls'
+    master_settings.wait_at_end = p_mode == 'hidden-controls'
+    master_settings.start_paused = False
+    master_settings.step_rate = history_settings.step_rate = 1000
+
+    # 2. Admit an ordinary packet and leave the master and both helper bindings dirty.
+    instance = next(qt_demo._iterator)
+    workflow.run(p_instances={instance.id: ('+', instance)})
+    separate.get_plot_settings().axes.plot([0, 1], [1, 0])
+    separate.get_plot_settings()._refresh_required = True
+    assert master_settings._refresh_required and history_settings._refresh_required
+    history_settings._refresh_required = False
+    shared_settings._refresh_required = True
+    figures = [plot._figure for plot in (workflow, history, separate)]
+    draws = []
+    for figure in figures:
+        figure._mlpro_last_draw = 1e15
+        figure.canvas.mpl_connect('draw_event', lambda event: draws.append(event.canvas.figure))
+    axes = master_settings.axes
+    camera = axes.azim, axes.elev, axes.roll
+    refresh_steps = master_settings._plot_step_counter, history_settings._plot_step_counter
+    budget = workflow._step_remaining
+    master_ids, history_ids = list(workflow._plot_inst_ids), list(history._plot_inst_ids)
+
+    # 3. Ignore other controls and verify final drawing through actual Qt canvases.
+    other = InstanceControl()
+    workflow.run(p_instances={other.id: ('+', other)})
+    assert draws == []
+    eos = InstanceEOS()
+    packet = {eos.id: ('+', eos)}
+    workflow.run(p_instances=packet)
+    assert len(draws) == 3 and set(draws) == set(figures)
+    assert not workflow._inspecting and workflow._step_remaining == budget
+    assert (axes.azim, axes.elev, axes.roll) == camera
+    assert refresh_steps == (
+        master_settings._plot_step_counter, history_settings._plot_step_counter
+    )
+    assert list(workflow._plot_inst_ids) == master_ids
+    assert list(history._plot_inst_ids) == history_ids
+    assert all(figure._mlpro_last_draw == 1e15 for figure in figures)
+    assert not any(
+        settings._refresh_required
+        for figure in figures
+        for settings, _ in figure._mlpro_plots.values()
+    )
+
+    # 4. A repeated plot request on a clean figure adds no redraw.
+    workflow.update_plot(p_instances=packet)
+    history.update_plot()
+    assert len(draws) == 3
+    shared.remove_plot(p_refresh=False)
+    separate.remove_plot(p_refresh=False)
+    report_summary(
+        'Final Qt redraw',
+        f'{p_mode}, master, shared task figure and separate event-driven helper',
+        'three draws, clean repeat skipped, camera and automatic timing preserved',
+    )
 
 
 # --------------------------------------------------------------------------------------------------

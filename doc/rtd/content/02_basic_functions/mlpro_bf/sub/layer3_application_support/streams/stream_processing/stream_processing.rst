@@ -46,8 +46,9 @@ same object. The scheduled task wrapper inspects the first entry and passes a co
 :meth:`~mlpro.bf.streams.basics.StreamTask._process_ctrl_instance`. The default hook does nothing.
 The task publishes the original instance before completion, and it continues through the same
 successor routes, including joins. Controls bypass ordinary processing, adaptation, view selection
-and data plotting. This contract works with or without visualization. Do not mix controls with
-observations.
+and data plotting. :class:`~mlpro.bf.streams.basics.InstanceEOS` redraws pending data on
+initialized figures without passing the message to a data plot. This contract works with or
+without visualization. Do not mix controls with observations.
 
 Stream workflows
 ----------------
@@ -129,9 +130,15 @@ During execution the scenario repeatedly performs the same cycle:
 
 At natural exhaustion the scenario delivers one :class:`~mlpro.bf.streams.basics.InstanceEOS`
 per iterator reset, including an empty stream. Early End and cycle limits emit no EOS. EOS carries
-its meaning in its type and is delivered without an ordinary admission or step. With
-``p_wait_at_end=True`` and eligible Qt controls, the plots stay open and responsive after EOS for
-inspection, native navigation, live settings and Save. Press **End** to return from the scenario.
+its meaning in its type and is delivered without an ordinary admission or step. Initialized
+task and master figures draw any pending changes and service events, even when controls or
+final waiting are disabled. The workflow also checks event-driven helpers outside the
+packet graph. This redraw bypasses the step rate and refresh ceiling and preserves the
+automatic draw timestamp and camera position. Clean figures need no redraw.
+
+With ``p_wait_at_end=True`` and eligible Qt controls, the plots stay open after the final
+redraw for inspection, native navigation, live settings and Save. Press **End** to return
+from the scenario.
 Use End for normal termination rather than closing the master window.
 
 **Visualization and helpers.** StreamTask and StreamWorkflow provide default 2D, 3D, and nD visualization for numeric feature data. The current stream subsystem also provides **StreamHelper** and **StreamTaskHelper** as extension points for additional task-related visualization or event-driven helper functionality without putting that logic into the processing task itself.

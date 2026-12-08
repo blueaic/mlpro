@@ -7,6 +7,7 @@
 # -- yyyy-mm-dd  Ver.      Auth.    Description
 # -- 2026-12-07  1.0.0     DA       Compare synchronous stream plotting and packet admission
 # -- 2026-12-08  1.1.0     DA       Measure sustained multi-task streams and per-figure refresh
+# --                                - Report automatic draw intervals and final redraws separately
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -185,19 +186,25 @@ def run_variant(p_variant: str, p_workload: str) -> dict:
 
                 return measure
 
-            def time_draw(p_draw, p_draw_starts):
-                last_draw = None
+            def time_draw(p_figure, p_draw_starts):
+                canvas = p_figure.canvas
+                native_draw = canvas.draw
+                automatic_start = getattr(p_figure, '_mlpro_last_draw', None)
 
                 def draw(*p_args, **p_kwargs):
-                    nonlocal last_draw
+                    nonlocal automatic_start
                     started = perf_counter()
+                    timestamp = getattr(p_figure, '_mlpro_last_draw', None)
+                    if p_variant == 'limited' and timestamp != automatic_start:
+                        if automatic_start is not None:
+                            assert timestamp >= automatic_start + 0.04
+                        automatic_start = timestamp
+
+                    if p_draw_starts:
+                        draw_intervals.append(started - p_draw_starts[-1])
                     p_draw_starts.append(started)
-                    result = p_draw(*p_args, **p_kwargs)
-                    finished = perf_counter()
-                    draw_times.append(finished - started)
-                    if last_draw is not None:
-                        draw_intervals.append(started - last_draw)
-                    last_draw = finished
+                    result = native_draw(*p_args, **p_kwargs)
+                    draw_times.append(perf_counter() - started)
                     return result
 
                 return draw
@@ -210,7 +217,7 @@ def run_variant(p_variant: str, p_workload: str) -> dict:
                 figure.canvas.flush_events()
                 draw_starts = []
                 figure_draws.append(draw_starts)
-                figure.canvas.draw = time_draw(p_draw=figure.canvas.draw, p_draw_starts=draw_starts)
+                figure.canvas.draw = time_draw(p_figure=figure, p_draw_starts=draw_starts)
                 figure.canvas.flush_events = timed(
                     p_method=figure.canvas.flush_events, p_samples=flush_times
                 )
@@ -229,8 +236,6 @@ def run_variant(p_variant: str, p_workload: str) -> dict:
             workflow.run(p_instances=packet)
         elapsed = perf_counter() - started
         assert all(task.observed == tuple(map(tuple, data[-1])) for task in tasks)
-        if p_variant == 'limited':
-            assert all(interval >= 0.04 for interval in draw_intervals)
         signature = {'packets': [task.observed for task in tasks]}
         if not headless:
             signature['ids'] = [plot._plot_inst_ids for plot in plots]
@@ -270,7 +275,7 @@ def run_variant(p_variant: str, p_workload: str) -> dict:
                 'draws_per_s': len(draw_times) / elapsed,
                 'mean_draw_s': sum(draw_times) / len(draw_times) if draw_times else None,
                 'seconds_per_packet': elapsed / packet_count,
-                'shortest_same_figure_interval_s': min(draw_intervals, default=None),
+                'shortest_same_figure_draw_start_interval_s': min(draw_intervals, default=None),
                 **{
                     f'figure_{index}_draws': len(starts)
                     for index, starts in enumerate(figure_draws, 1)
@@ -389,10 +394,27 @@ def run_controls() -> dict:
         assert len(workflow._plot_inst_ids) == len(history._plot_inst_ids) == 6
         assert workflow._step_remaining == 0
         eos = InstanceEOS()
+        figures = {plot._figure for plot in (workflow, history)}
+        draw_times = []
+
+        def time_draw(p_draw):
+            def draw(*p_args, **p_kwargs):
+                start = perf_counter()
+                result = p_draw(*p_args, **p_kwargs)
+                draw_times.append(perf_counter() - start)
+                return result
+
+            return draw
+
+        for figure in figures:
+            figure.canvas.draw = time_draw(p_draw=figure.canvas.draw)
         begin = perf_counter()
         workflow.run(p_instances={eos.id: (InstTypeNew, eos)})
         eos_s = perf_counter() - begin
         assert received == [eos]
+        assert len(draw_times) == len(figures)
+        eos_draw_s = sum(draw_times)
+        eos_draws = len(draw_times)
 
         # 3. Exclude the scheduling wait preceding the End request.
         requested = []
@@ -405,7 +427,15 @@ def run_controls() -> dict:
         workflow.run(p_instances=batches[0])
         end_s = perf_counter() - requested[0]
         assert len(workflow._plot_inst_ids) == 6
-        results.append({'step_s': step_s, 'eos_s': eos_s, 'end_s': end_s})
+        results.append(
+            {
+                'step_s': step_s,
+                'eos_s': eos_s,
+                'eos_draw_s': eos_draw_s,
+                'eos_draws': eos_draws,
+                'end_s': end_s,
+            }
+        )
         plt.close('all')
 
     return {

@@ -6,6 +6,7 @@
 # -- History :
 # -- yyyy-mm-dd  Ver.      Auth.    Description
 # -- 2026-12-08  1.0.0     DA       Verify native plot settings and the binding lifecycle
+# --                                - Simulate draw duration on a shared figure
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -161,6 +162,75 @@ def test_refresh_ceiling_and_axes_ownership(qt_plot, monkeypatch, report_summary
         'Figure refresh',
         'two independently configured 3D axes, 4 FPS then unlimited',
         'four draws, one flush-only refresh, rotation once per actual draw',
+    )
+
+
+# --------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize('p_duration', [10, 60], ids=['10-ms', '60-ms'])
+def test_refresh_ceiling_measures_draw_starts(qt_plot, monkeypatch, p_duration, report_summary):
+    """
+    Include the time spent drawing in the figure host's 40 ms interval.
+    """
+
+    # 1. Simulate a renderer with a known duration on an independently configured plot.
+    from mlpro.bf.plot import basics
+
+    host = qt_plot
+    figure = host._figure
+    guest = Visual(p_visualize=True)
+    guest.init_plot(
+        p_figure=figure,
+        p_plot_settings=PlotSettings(p_view='3D', p_pos_x=2, p_id=2, p_max_fps=0),
+    )
+    now = [0]
+    calls = []
+
+    def draw():
+        assert figure._mlpro_last_draw == now[0] / 1000
+        calls.append(('draw', now[0]))
+        now[0] += p_duration
+
+    monkeypatch.setattr(basics, 'monotonic', lambda: now[0] / 1000)
+    monkeypatch.setattr(figure.canvas, 'draw', draw)
+    monkeypatch.setattr(figure.canvas, 'flush_events', lambda: calls.append(('flush', now[0])))
+
+    # 2. Draw first at zero, then request a draw from the guest on the same figure.
+    host.get_plot_settings()._refresh_required = True
+    host.refresh_plot()
+    assert calls == [('draw', 0), ('flush', p_duration)]
+    assert figure._mlpro_last_draw == 0
+
+    settings = guest.get_plot_settings()
+    settings._refresh_required = True
+    if p_duration == 10:
+        for before_boundary in (10, 39):
+            now[0] = before_boundary
+            guest.refresh_plot()
+            assert calls[-1] == ('flush', now[0])
+            assert settings._refresh_required
+            assert figure._mlpro_last_draw == 0
+        assert [time for action, time in calls if action == 'draw'] == [0]
+        now[0] = 40
+
+    second_start = now[0]
+    guest.refresh_plot()
+    assert calls[-2:] == [('draw', second_start), ('flush', second_start + p_duration)]
+    assert not settings._refresh_required
+    assert figure._mlpro_last_draw == second_start / 1000
+
+    # 3. Disabling the host ceiling admits the guest again immediately.
+    host.get_plot_settings().max_fps = 0
+    settings._refresh_required = True
+    guest.refresh_plot()
+    assert calls[-2:] == [
+        ('draw', second_start + p_duration),
+        ('flush', second_start + 2 * p_duration),
+    ]
+    guest.remove_plot(p_refresh=False)
+    report_summary(
+        'Draw-start refresh interval',
+        f'25 FPS and two plot settings, simulated {p_duration} ms draw',
+        f'second draw starts at {second_start} ms, uncapped draw starts at once',
     )
 
 
