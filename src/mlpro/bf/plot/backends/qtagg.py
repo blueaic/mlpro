@@ -355,8 +355,11 @@ class PlotBackendqtagg(PlotBackend):
         if owns_axes:
             checkbox('show_axes', 'Show axes')
             checkbox('show_grids', 'Show grids')
+            checkbox('show_legend', 'Show legend')
         if figure._mlpro_settings is settings:
             numeric('max_fps', 'Maximum FPS (0 = unlimited)', float)
+            if hasattr(p_plot, '_pace_instances'):
+                numeric('max_instances_per_sec', 'Maximum IPS (0 = unlimited)', float)
             checkbox('force_fg', 'Keep window on top')
         numeric('step_rate', 'Draw every N updates', int)
 
