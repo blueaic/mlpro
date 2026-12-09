@@ -8,7 +8,7 @@
 # -- 2026-12-07  1.0.0     DA       Verify live plotting and Qt workflow interaction
 # -- 2026-12-08  1.1.0     DA       Verify native toolbar, settings restore and suppressed redraws
 # --                                - Verify final redraw of tasks, master and helpers
-# -- 2026-12-09  1.2.0     DA       Verify native 3D stream fading and marker restoration
+# -- 2026-12-09  1.2.0     DA       Verify 3D stream fading and native marker choices
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -765,3 +765,71 @@ def test_3d_observation_fading_reuses_scatter(qt_demo, report_summary):
     assert line.get_marker() == '+' and line.get_alpha() is None
     report_summary('3D stream fading', 'Singleton, retention, removal and two curves',
                    'Native scatter reused and original marker restored')
+
+
+# --------------------------------------------------------------------------------------------------
+def test_qt_data_point_choices_and_eligibility(qt_demo, report_summary):
+    """
+    Preserve custom saved colors and expose point controls only on eligible views.
+    """
+
+    # 1. Open a 3D binding with a saved color outside the standard named swatches.
+    from matplotlib.backends.qt_compat import QtWidgets
+    from mlpro.bf.streams import StreamTask
+
+    class MarkerTask(StreamTask):
+        C_PLOT_ACTIVE = True
+
+    workflow = qt_demo.get_workflow()
+    figure = workflow._figure
+    settings = workflow.get_plot_settings()
+    custom = (0.13, 0.27, 0.39, 0.42)
+    workflow._edit_plot_option(p_name='marker_edge_color', p_value=custom)
+    workflow._plot_backend._show_settings(p_plot=workflow)
+    dialog = figure.canvas._mlpro_settings_dialog
+
+    def groups():
+        return {widget.text(): widget for widget in dialog.findChildren(QtWidgets.QToolButton)}
+
+    groups_3d = groups()
+    parent = groups_3d['3D Data Points']
+    fading = groups_3d['Temporal Fading']
+    styling = groups_3d['Marker Style']
+    assert not parent.isChecked() and not fading.isVisible() and not styling.isVisible()
+    parent.click()
+    assert fading.isVisible() and styling.isVisible()
+    fading.click()
+    assert fading.isChecked() and not styling.isChecked()
+    styling.click()
+    assert fading.isChecked() and styling.isChecked()
+    choices = dialog.findChild(QtWidgets.QComboBox, 'marker_edge_color')
+    assert choices.currentData() == custom
+    assert choices.currentText().startswith('Current')
+    assert not choices.itemIcon(choices.currentIndex()).isNull()
+    shape = dialog.findChild(QtWidgets.QComboBox, 'marker_shape')
+    assert shape.itemText(0) == 'Default'
+    assert shape.findData('o') >= 0 and not shape.itemIcon(shape.findData('o')).isNull()
+
+    # 2. Switch views in the same editor without overwriting the custom value.
+    selector = dialog.findChild(QtWidgets.QComboBox, 'mlpro-settings-target')
+    for view in ('2D', 'ND'):
+        task = MarkerTask(p_visualize=True)
+        other = PlotSettings(p_view=view, p_axes=figure.add_subplot(122))
+        task.init_plot(p_figure=figure, p_plot_settings=other)
+        try:
+            selector.setCurrentIndex(selector.findData(other))
+            assert '3D Data Points' not in groups()
+            assert ('Marker Style' in groups()) == (view == '2D')
+        finally:
+            task.remove_plot(p_refresh=False)
+    selector.setCurrentIndex(selector.findData(settings))
+    choices = dialog.findChild(QtWidgets.QComboBox, 'marker_edge_color')
+    assert choices.currentData() == settings.marker_edge_color == custom
+    restored = PlotSettings(p_view='3D')
+    config, key = settings._plot_config
+    restored._restore_options(p_config=config, p_key=key)
+    assert restored.marker_edge_color == custom
+    choices.setCurrentIndex(0)
+    assert settings.marker_edge_color is None
+    report_summary('Qt visual marker choices', '3D, 2D, ND and a custom RGBA color',
+                   'Nested controls, icons, persistence and Default verified')

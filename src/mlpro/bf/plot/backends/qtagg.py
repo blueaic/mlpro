@@ -11,6 +11,7 @@
 # -- 2026-12-07  0.4.0     DA       Add Qt workflow controls and a live plot settings editor
 # -- 2026-12-08  0.5.0     DA       Synchronize native stream actions and editors
 # -- 2026-12-09  0.6.0     DA       Add toolbar access and grouped live plot settings
+# --                                - Add visual marker choices and contextual hover help
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -45,13 +46,62 @@ __all__ = ['PlotBackendqtagg', 'PlotBackendQtAgg']
 
 
 # --------------------------------------------------------------------------------------------------
-def _color_text(p_text: str) -> str | tuple[float, ...]:
+def _marker_icon(p_marker: str, p_color) -> 'QtGui.QIcon':
     """
-    Read a native color name or comma-separated color components.
+    Render the native Matplotlib marker path as a Qt combo box icon.
     """
 
-    # 1. Preserve named colors and support persisted RGBA values.
-    return tuple(map(float, p_text.split(','))) if ',' in p_text else p_text
+    # 1. Convert normalized native path vertices to a small antialiased preview.
+    from matplotlib.markers import MarkerStyle
+    from matplotlib.path import Path
+
+    marker = MarkerStyle(p_marker)
+    native = marker.get_path().transformed(marker.get_transform())
+    rect = native.get_extents()
+    scale = 14 / (max(rect.width, rect.height) or 1)
+    center_x = (rect.x0 + rect.x1) / 2
+    center_y = (rect.y0 + rect.y1) / 2
+    path = QtGui.QPainterPath()
+    commands = {
+        Path.MOVETO: path.moveTo, Path.LINETO: path.lineTo,
+        Path.CURVE3: path.quadTo, Path.CURVE4: path.cubicTo,
+    }
+    for vertices, code in native.iter_segments():
+        if code == Path.CLOSEPOLY:
+            path.closeSubpath()
+        else:
+            points = [
+                QtCore.QPointF(10 + (x - center_x) * scale, 10 - (y - center_y) * scale)
+                for x, y in zip(vertices[::2], vertices[1::2])
+            ]
+            commands[code](*points)
+    pixmap = QtGui.QPixmap(20, 20)
+    pixmap.fill(QtCore.Qt.GlobalColor.transparent)
+    painter = QtGui.QPainter(pixmap)
+    painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+    painter.setPen(QtGui.QPen(p_color, 1.5))
+    if marker.is_filled():
+        painter.setBrush(p_color)
+    painter.drawPath(path)
+    painter.end()
+    return QtGui.QIcon(pixmap)
+
+
+# --------------------------------------------------------------------------------------------------
+def _color_icon(p_rgba: tuple) -> 'QtGui.QIcon':
+    """
+    Show a named or custom RGBA color as a native Qt swatch.
+    """
+
+    # 1. Border the swatch so white and transparent choices remain identifiable.
+    pixmap = QtGui.QPixmap(20, 20)
+    pixmap.fill(QtCore.Qt.GlobalColor.transparent)
+    painter = QtGui.QPainter(pixmap)
+    painter.setPen(QtGui.QColor('#808080'))
+    painter.setBrush(QtGui.QColor.fromRgbF(*p_rgba))
+    painter.drawRect(2, 4, 15, 11)
+    painter.end()
+    return QtGui.QIcon(pixmap)
 
 
 
@@ -215,6 +265,9 @@ class PlotBackendqtagg(PlotBackend):
         toolbar = getattr(canvas, 'toolbar', None)
         if not isinstance(toolbar, QtWidgets.QToolBar):
             return
+        tooltip_attribute = QtCore.Qt.WidgetAttribute.WA_AlwaysShowToolTips
+        canvas._mlpro_tooltip_attribute = toolbar.window().testAttribute(tooltip_attribute)
+        toolbar.window().setAttribute(tooltip_attribute)
         spacer = QtWidgets.QWidget(toolbar)
         spacer.setSizePolicy(
             QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Preferred
@@ -262,6 +315,10 @@ class PlotBackendqtagg(PlotBackend):
             canvas.toolbar.removeAction(action)
             action.deleteLater()
         if actions:
+            canvas.toolbar.window().setAttribute(
+                QtCore.Qt.WidgetAttribute.WA_AlwaysShowToolTips, canvas._mlpro_tooltip_attribute
+            )
+            del canvas._mlpro_tooltip_attribute
             canvas.mpl_disconnect(canvas._mlpro_settings_click)
             del canvas._mlpro_settings_actions
         dialog = getattr(canvas, '_mlpro_settings_dialog', None)
@@ -296,6 +353,7 @@ class PlotBackendqtagg(PlotBackend):
             return
         dialog = QtWidgets.QDialog(canvas.manager.window)
         dialog.setAttribute(QtCore.Qt.WidgetAttribute.WA_DeleteOnClose)
+        dialog.setAttribute(QtCore.Qt.WidgetAttribute.WA_AlwaysShowToolTips)
         dialog.setWindowTitle('Plot settings')
         dialog.setObjectName('mlpro-plot-settings')
         dialog.resize(510, 590)
@@ -387,6 +445,9 @@ class PlotBackendqtagg(PlotBackend):
     def _settings_form(self, p_plot, p_scroll, p_status) -> None:
         """
         Render the selected target's applicable live controls.
+
+        Marker previews use native Matplotlib paths. Color choices preserve the exact saved RGBA
+        value even when there is no corresponding named swatch.
         """
 
         # 1. Create aligned forms and common field handlers.
@@ -439,7 +500,9 @@ class PlotBackendqtagg(PlotBackend):
             p_status.clear()
             if p_name == 'step_size' and controls is not None:
                 controls.selector.setCurrentText(str(settings.step_size))
-            if p_name.endswith('_image') or p_name == 'view_3d_image_planes':
+            if p_name.endswith('_image') or p_name in (
+                'view_3d_image_planes', 'show_background', 'show_foreground',
+            ):
                 canvas_state = getattr(figure, '_mlpro_canvas_images', None)
                 plane_state = getattr(axes, '_mlpro_image_planes', None)
                 caches = [state for state in (
@@ -449,11 +512,67 @@ class PlotBackendqtagg(PlotBackend):
                 if any(image is None for cache in caches for _, image in cache.values()):
                     p_status.setText('An image could not be loaded. Check the local path.')
 
+        tooltips = {
+            'dark_mode': 'Use a dark canvas and adapt the default plot colors.',
+            'show_axes': 'Show axis lines, labels and ticks independently of the grids.',
+            'show_grids': 'Show grid lines without changing axis decorations.',
+            'show_legend': 'Show an existing legend.',
+            'force_fg': 'Keep this figure above other windows.',
+            'max_fps': 'Cap automatic drawing in frames per second. Zero removes the cap.',
+            'max_instances_per_sec': 'Cap incoming instances per second. Zero removes the cap.',
+            'step_rate': 'Draw after this many plot updates, subject to the refresh ceiling.',
+            'plot_horizon': 'Show this many retained observations. Zero shows all retained data.',
+            'step_size': 'Advance this many complete workflow packets per Step Forward.',
+            'wait_at_end': 'Keep the plot open for inspection after natural exhaustion.',
+            'view_3d_projection': 'Choose perspective or orthographic camera projection.',
+            'view_3d_focal_length': 'Set a positive focal length for the perspective camera.',
+            'view_3d_box_aspect': 'Set x, y and z proportions. Blank uses the native aspect.',
+            'view_3d_depthshade': 'Apply native depth shading. Native uses the artist setting.',
+            'view_3d_depthshade_minalpha': (
+                'Set the opacity floor from 0 to 1 while shading is enabled. Blank restores it.'
+            ),
+            'view_3d_auto_rotate': 'Advance the camera angles on every automatic draw.',
+            'show_background': 'Show the selected background behind the plot.',
+            'show_foreground': 'Show the selected watermark above the plot.',
+            'background_alpha': 'Multiply the background opacity by a factor from 0 to 1.',
+            'foreground_alpha': 'Multiply the watermark opacity by a factor from 0 to 1.',
+            'background_fit': 'Choose how the background fills or fits the drawable canvas.',
+            'background_interpolation': 'Choose nearest-neighbor or bilinear image sampling.',
+            'foreground_size': 'Set watermark width as a fraction of canvas width, above 0 to 1.',
+            'foreground_position': 'Anchor the watermark to a corner, side or canvas center.',
+            'foreground_margin': (
+                'Inset anchored edges by a fraction of canvas width, 0 to below 0.5.'
+            ),
+            'enabled': 'Show the image at this plane position when it is inside the axes limits.',
+            'orientation': 'Choose which pair of data axes spans the image plane.',
+            'position': 'Set the location along the normal axis, in data units.',
+            'alpha': 'Multiply the plane opacity by a factor from 0 to 1.',
+            'fit': 'Stretch to fill the plane or contain it at its original aspect ratio.',
+            'resolution': 'Set 1 to 5000 cells on the longest raster edge. Default is 100.',
+            'temporal_fading': 'Fade older retained observations in this 3D plot.',
+            'fading_min_alpha': 'Set the oldest point opacity factor from 0 to 1.',
+            'fading_curve': 'Choose linear or exponential opacity falloff with visible age.',
+            'marker_shape': 'Choose a marker symbol. Default preserves the semantic marker.',
+            'marker_size': 'Set marker size in points. Blank restores the native size.',
+            'marker_alpha': 'Set marker opacity from 0 to 1. Blank restores native opacity.',
+            'marker_edge_color': 'Choose the marker edge color. Default uses the semantic color.',
+            'marker_edge_width': 'Set edge width in points. Blank restores the native width.',
+            'marker_fill_color': 'Choose the filled marker color. Default uses the semantic color.',
+        }
+
         def row(p_name, p_label, p_field):
             label = QtWidgets.QLabel(p_label, panel)
+            label.setObjectName(p_name + '_label')
             label.setWordWrap(True)
             label.setBuddy(p_field)
-            tooltip = p_label + '. Edits apply immediately.'
+            key = p_name.split('_', maxsplit=2)[-1] if p_name.startswith('plane_') else p_name
+            if key == 'image' or key.endswith('_image'):
+                tooltip = 'Choose a local static image. Visibility is controlled separately.'
+            elif key.startswith('view_3d_auto_rotate_'):
+                angle = key.rsplit('_', 1)[-1]
+                tooltip = f'Advance {angle} in degrees per automatic draw.'
+            else:
+                tooltip = tooltips[key]
             label.setToolTip(tooltip)
             p_field.setToolTip(tooltip)
             p_field.setObjectName(p_name)
@@ -466,8 +585,13 @@ class PlotBackendqtagg(PlotBackend):
                 widget.toggled.connect(p_write)
             elif p_choices is not None:
                 widget = QtWidgets.QComboBox(panel)
-                for label, value in p_choices:
-                    widget.addItem(label, value)
+                for choice in p_choices:
+                    if len(choice) == 3:
+                        label, value, icon = choice
+                        widget.addItem(icon, label, value)
+                    else:
+                        label, value = choice
+                        widget.addItem(label, value)
                 widget.setCurrentIndex(widget.findData(p_value))
                 widget.currentIndexChanged.connect(lambda *_: p_write(widget.currentData()))
             else:
@@ -497,13 +621,22 @@ class PlotBackendqtagg(PlotBackend):
             line = QtWidgets.QHBoxLayout(container)
             line.setContentsMargins(0, 0, 0, 0)
             text = QtWidgets.QLineEdit(p_value or '', container)
-            text.setToolTip('Local image path. An empty field removes the reference.')
-            text.editingFinished.connect(lambda: p_write(text.text().strip() or None))
+            text.setObjectName(p_name + '_path')
+            text.setToolTip('Local image path. Clearing it preserves the visibility setting.')
+
+            def accept_path():
+                if text.isModified():
+                    text.setModified(False)
+                    p_write(text.text().strip() or None)
+
+            text.editingFinished.connect(accept_path)
             line.addWidget(text)
             browse = QtWidgets.QPushButton('Browse…', container)
-            browse.setToolTip('Choose or reload a local image file.')
+            browse.setObjectName(p_name + '_browse')
+            browse.setToolTip('Choose or reload a local image file without changing visibility.')
             clear = QtWidgets.QPushButton('Clear', container)
-            clear.setToolTip('Remove the image reference.')
+            clear.setObjectName(p_name + '_clear')
+            clear.setToolTip('Remove the image reference without changing visibility.')
             line.addWidget(browse)
             line.addWidget(clear)
 
@@ -603,7 +736,7 @@ class PlotBackendqtagg(PlotBackend):
                     ('position', 'Normal position (data units)', None, float),
                     ('alpha', 'Plane opacity (0–1)', None, float),
                     ('fit', 'In-plane fit', ('stretch', 'contain'), str),
-                    ('resolution', 'Resolution (1–256 cells on longest edge)', None, int),
+                    ('resolution', 'Resolution (cells on longest edge)', None, int),
                 ):
                     field(f'plane_{slot}_{key}', label, plane[key],
                           lambda value, k=key, write=set_plane: write(value, p_key=k),
@@ -611,23 +744,46 @@ class PlotBackendqtagg(PlotBackend):
 
         eligible = any(hasattr(plot, '_style_stream_markers')
                        for plot, (bound, _) in figure._mlpro_plots.items() if bound is settings)
-        if eligible and settings.view == settings.C_VIEW_3D:
-            layout = group(column, 'Temporal fading')
+        data_3d = eligible and settings.view == settings.C_VIEW_3D
+        if data_3d:
+            points = group(column, '3D Data Points')
+            layout = group(points, 'Temporal Fading', p_nested=True)
             option('temporal_fading', 'Fade older visible 3D observations')
             option('fading_min_alpha', 'Oldest observation opacity factor (0–1)', p_parse=float)
             option('fading_curve', 'Age curve', choices(('linear', 'exponential')))
         if eligible and settings.view in (settings.C_VIEW_2D, settings.C_VIEW_3D):
-            layout = group(column, 'Marker styling')
-            for name, label, parse in (
-                ('shape', 'Native marker shape', str),
-                ('size', 'Marker size (points)', float),
-                ('alpha', 'Marker opacity (0–1)', float),
-                ('edge_color', 'Marker edge color', _color_text),
-                ('edge_width', 'Marker edge width (points)', float),
-                ('fill_color', 'Filled marker face color', _color_text),
+            from matplotlib.colors import CSS4_COLORS, to_rgba
+            from matplotlib.markers import MarkerStyle
+
+            layout = group(points if data_3d else column, 'Marker Style', p_nested=data_3d)
+            ink = panel.palette().color(QtGui.QPalette.ColorRole.Text)
+            symbols = [('Default', None)] + [
+                (name.replace('_', ' ').capitalize(), symbol, _marker_icon(symbol, ink))
+                for symbol, name in MarkerStyle.markers.items()
+                if isinstance(symbol, str) and symbol not in ('', ' ', 'None', 'none')
+            ]
+            colors = [('Default', None)]
+            for name in sorted(CSS4_COLORS):
+                rgba = to_rgba(name)
+                colors.append((name, rgba, _color_icon(p_rgba=rgba)))
+            for key, label, standard, make_icon in (
+                ('marker_shape', 'Shape', symbols, lambda value: _marker_icon(value, ink)),
+                ('marker_edge_color', 'Edge color', colors, _color_icon),
+                ('marker_fill_color', 'Fill color', colors, _color_icon),
             ):
-                option(f'marker_{name}', f'{label} (empty = native)',
-                       p_parse=lambda value, convert=parse: convert(value) if value else None)
+                value = getattr(settings, key)
+                entries = standard
+                if all(value != item[1] for item in standard):
+                    entries = [*standard, (f'Current ({value})', value, make_icon(value))]
+                option(key, label, entries)
+            for name, label in (
+                ('size', 'Marker size (points)'),
+                ('alpha', 'Marker opacity (0–1)'),
+                ('edge_width', 'Marker edge width (points)'),
+            ):
+                option(
+                    f'marker_{name}', label, p_parse=lambda value: float(value) if value else None
+                )
         column.addStretch()
         p_scroll.setWidget(panel)
 

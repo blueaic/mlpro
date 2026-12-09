@@ -5,7 +5,8 @@ BF-PLOT - Plotting and Visualization
 
 See :ref:`DataPlotting` for backend selection, figure ownership, independent axes and grids,
 camera controls, live toolbar settings, canvas layers, 3D image planes, and data marker styles.
-Settings persistence follows figure, axes and data plot ownership. The host's ``p_max_fps`` sets the minimum
+Settings persistence follows figure, axes and data plot ownership. Canvas images are opt-in.
+3D image-plane resolution defaults to 100 cells on the longest raster edge and accepts 1–5000. The host's ``p_max_fps`` sets the minimum
 interval between automatic draw starts after the step-rate and pending-change checks. A
 suppressed draw retains pending changes.
 

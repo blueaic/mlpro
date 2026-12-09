@@ -6,6 +6,7 @@
 # -- History :
 # -- yyyy-mm-dd  Ver.      Auth.    Description
 # -- 2026-12-09  1.0.0     DA       Render canvas image layers and 3D image planes
+# --                                - Cache background visibility and renderer placement
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -84,6 +85,31 @@ def canvas_bounds(
 
 
 # --------------------------------------------------------------------------------------------------
+def _background_bounds(p_figure, p_settings: object):
+    """
+    Return a renderer callback that reuses the background's last placement.
+    """
+
+    # 1. Retain the last placement for consecutive renders with identical inputs.
+    key = bounds = None
+
+    def placement(p_renderer):
+        nonlocal key, bounds
+        shape = p_figure._mlpro_canvas_images[1]['background'].get_array().shape
+        magnification = p_renderer.get_image_magnification()
+        current = p_figure.bbox.bounds, magnification, shape, p_settings.background_fit
+        if key != current:
+            bounds = canvas_bounds(
+                p_figure=p_figure, p_settings=p_settings, p_layer='background',
+                p_shape=shape, p_magnification=magnification,
+            )
+            key = current
+        return bounds
+
+    return placement
+
+
+# --------------------------------------------------------------------------------------------------
 def sync_canvas(p_figure, p_settings, p_changed: str | None = None) -> None:
     """
     Reconcile a figure's two image layers and the covered patch state.
@@ -100,6 +126,7 @@ def sync_canvas(p_figure, p_settings, p_changed: str | None = None) -> None:
     cache, artists, patches, owner = state
     if owner[0] is not p_settings:
         cache.clear()
+        p_figure._mlpro_background_visibility = (None, False)
         for artist in artists.values():
             artist.remove()
         artists.clear()
@@ -110,33 +137,53 @@ def sync_canvas(p_figure, p_settings, p_changed: str | None = None) -> None:
         path = getattr(p_settings, f'{layer}_image', None)
         if p_changed == f'{layer}_image' or (layer in cache and cache[layer][0] != path):
             cache.pop(layer, None)
+            if layer == 'background':
+                p_figure._mlpro_background_visibility = (None, False)
         opacity = getattr(p_settings, f'{layer}_alpha', 0)
         data = (
             load_image(p_cache=cache, p_key=layer, p_path=path)
             if path and opacity and getattr(p_settings, f'show_{layer}')
             else None
         )
-        if data is None or not np.any(data[..., 3]):
+        if layer == 'background' and data is not None:
+            previous, contributes = p_figure._mlpro_background_visibility
+            if previous is not data:
+                contributes = bool(np.any(data[..., 3]))
+                p_figure._mlpro_background_visibility = data, contributes
+        else:
+            contributes = data is not None and np.any(data[..., 3])
+        if not contributes:
             if layer in artists:
                 artists.pop(layer).remove()
             continue
         if layer not in artists:
             artist = BboxImage(
-                bbox=lambda renderer, name=layer: canvas_bounds(
-                    p_figure=p_figure, p_settings=p_settings, p_layer=name,
-                    p_shape=artists[name].get_array().shape,
-                    p_magnification=renderer.get_image_magnification(),
+                bbox=(
+                    _background_bounds(p_figure=p_figure, p_settings=p_settings)
+                    if layer == 'background'
+                    else lambda renderer: canvas_bounds(
+                        p_figure=p_figure, p_settings=p_settings, p_layer='foreground',
+                        p_shape=artists['foreground'].get_array().shape,
+                        p_magnification=renderer.get_image_magnification(),
+                    )
                 ),
                 zorder=zorder,
             )
             p_figure.add_artist(artist, clip=True)
             artists[layer] = artist
         artist = artists[layer]
-        artist.set_data(data)
-        artist.set_alpha(opacity)
-        artist.set_interpolation(
-            p_settings.background_interpolation if layer == 'background' else 'bilinear'
-        )
+        if layer == 'background':
+            if getattr(artist, '_mlpro_source_image', None) is not data:
+                artist.set_data(data)
+                artist._mlpro_source_image = data
+            if artist.get_alpha() != opacity:
+                artist.set_alpha(opacity)
+            if artist.get_interpolation() != p_settings.background_interpolation:
+                artist.set_interpolation(p_settings.background_interpolation)
+        else:
+            artist.set_data(data)
+            artist.set_alpha(opacity)
+            artist.set_interpolation('bilinear')
 
     # 3. Restore the original fills on disable or when axes leave the figure.
     covered = set()

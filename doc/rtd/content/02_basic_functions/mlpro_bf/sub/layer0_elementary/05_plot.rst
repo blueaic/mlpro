@@ -72,16 +72,18 @@ Canvas images and 3D planes
 The figure host controls both canvas image layers. The canvas fits them on resize and includes
 them in normal exports, including exports at different DPI. Browse for a local file or clear the
 path in the editor. Geometry JSON stores the paths and options. A missing or unreadable file
-leaves the ordinary plot visible. Reselect a file to reload it.
+leaves the ordinary plot visible. Reselect a file to reload it. Both layers start hidden.
+Browse, Clear and path edits leave the corresponding visibility switch unchanged. Enable
+**Show background image** or **Show foreground image** after selecting a file.
 
-Background defaults are ``p_background_image=None``, ``p_show_background=True``,
+Background defaults are ``p_background_image=None``, ``p_show_background=False``,
 ``p_background_alpha=1.0``, ``p_background_fit='cover'`` and
 ``p_background_interpolation='bilinear'``. Centered fitting supports ``cover`` (fill and crop),
 ``contain`` (show the complete image), ``stretch``, and ``original`` (one source pixel per
 renderer pixel). Interpolation also supports ``nearest``. An active background shows through
 the axes patches and 3D pane fills, which recover their original state when it is hidden.
 
-Foreground defaults are ``p_foreground_image=None``, ``p_show_foreground=True``,
+Foreground defaults are ``p_foreground_image=None``, ``p_show_foreground=False``,
 ``p_foreground_alpha=0.8``, ``p_foreground_size=0.15``,
 ``p_foreground_position='bottom-right'`` and ``p_foreground_margin=0.02``. Size and margin
 are fractions of canvas width. Combine top, middle or bottom with left, center or right.
@@ -93,15 +95,18 @@ Both layers multiply source alpha by layer opacity. The canvas clips overflow.
 
    settings = PlotSettings(
        p_view='2D', p_background_image='canvas.png', p_background_fit='contain',
-       p_foreground_image='watermark.png', p_foreground_position='top-right',
+       p_show_background=True, p_foreground_image='watermark.png',
+       p_show_foreground=True, p_foreground_position='top-right',
    )
 
 Each 3D axes owner can configure six ordered plane records. An omitted plane configuration
 initializes six disabled slots. Each slot defaults to ``image=None``, ``orientation='xy'``,
-``position=0.0``, ``alpha=1.0``, ``fit='stretch'`` and ``resolution=64``. Set
+``position=0.0``, ``alpha=1.0``, ``fit='stretch'`` and ``resolution=100``. Set
 ``enabled=True`` to display an assigned image. Orientations are XY, XZ and YZ. Position is a
 data coordinate normal to the plane. ``contain`` centers the image in the current data extents
-and retains its aspect ratio. Resolution sets the longest raster edge in cells (1–256).
+and retains its aspect ratio. Resolution sets the longest raster edge in cells (1–5000). A larger resolution
+creates more surface cells and can increase drawing time and memory use, especially for square
+images. Choose the lowest resolution that preserves the necessary image detail.
 
 .. code-block:: python
 
@@ -122,7 +127,9 @@ For existing data markers, ``p_marker_shape``, ``p_marker_size``, ``p_marker_alp
 ``p_marker_edge_color``, ``p_marker_edge_width`` and ``p_marker_fill_color`` default to
 ``None``, which uses the native semantic style. Size and edge width are in points. Fill applies
 to filled markers. The markerless ND stream feature lines and geometric plots retain their
-existing styles.
+existing styles. Under **Marker Style**, use Shape, Edge color and Fill color to choose a native
+marker preview or named color swatch. **Default** restores semantic styling. An existing valid
+custom color remains available as **Current**.
 
 With ``p_temporal_fading=True``, the newest displayed 3D stream observation has full marker
 opacity and the oldest uses the minimum opacity factor (default 0.1). The default linear curve
@@ -144,8 +151,10 @@ windows without workflow controls. If the figure has independent settings, use t
 selector to switch among configurations. The initial target follows the last axes you interacted
 with, or the figure host. Changes apply immediately to all plots sharing the selected settings.
 Appearance and Refresh and stream pacing start expanded. Camera and depth shading, Background
-image, Foreground image, 3D plane images, Temporal fading and Marker styling start collapsed
-when applicable. Hover over a field for its units and special values.
+image, Foreground image, 3D plane images and 3D Data Points start collapsed when applicable.
+Expand **3D Data Points** to reach **Temporal Fading** and **Marker Style**, each independently
+collapsible. Eligible 2D and ND plots offer only marker styling. Hover over a label, field,
+group toggle or toolbar action for contextual help.
 ``p_force_fg=True`` keeps a Qt window on top by default. Set it to false in the initial settings
 or turn off **Keep window on top** in the dialog. Adjust the step rate and refresh ceiling.
 For 3D plots, edit projection, focal length, box aspect, applicable depth shading and rotation.

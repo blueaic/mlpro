@@ -85,7 +85,7 @@
 # -- 2026-12-09  3.9.0     DA       Refactoring class Plottable
 # --                                - inactive visualization redirects all api methods to _disabled()
 # --                                - checks for active visualization removed from numerous methods
-# --                                - Persist canvas, 3D plane, depth and data marker settings
+# --                                - Persist canvas, plane, depth and marker settings
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -213,7 +213,7 @@ class PlotSettings(KWArgs):
     p_background_image, p_foreground_image : str or Path or None, optional
         Local figure layer paths. None disables the respective layer.
     p_show_background, p_show_foreground : bool, optional
-        Show configured canvas layers. Both default to True.
+        Show configured canvas layers. Both default to False. File selection is independent.
     p_background_alpha, p_foreground_alpha : float, optional
         Layer opacity from zero to one. Defaults are 1.0 and 0.8, respectively.
     p_background_fit : {'cover', 'contain', 'stretch', 'original'}, optional
@@ -225,7 +225,8 @@ class PlotSettings(KWArgs):
     p_foreground_position : str, optional
         Top, middle or bottom combined with left, center or right. Defaults to 'bottom-right'.
     p_3d_image_planes : sequence of dict or None, optional
-        Six ordered plane settings. None initializes six disabled slots.
+        Six ordered plane settings. None initializes six disabled slots. Resolution is
+        1 to 5000 cells on the longest raster edge, and defaults to 100.
     p_3d_depthshade_minalpha : float or None, optional
         Native opacity floor from zero to one where the artist's baseline can be restored.
     p_temporal_fading : bool, optional
@@ -256,7 +257,7 @@ class PlotSettings(KWArgs):
 
     _plane_defaults = {
         'enabled': False, 'image': None, 'orientation': 'xy', 'position': 0.0,
-        'alpha': 1.0, 'fit': 'stretch', 'resolution': 64,
+        'alpha': 1.0, 'fit': 'stretch', 'resolution': 100,
     }
     _image_fits = ('cover', 'contain', 'stretch', 'original')
     _foreground_positions = tuple(
@@ -363,12 +364,12 @@ class PlotSettings(KWArgs):
         p_max_instances_per_sec: float = 0.0,
         p_show_legend: bool = True,
         p_background_image: str | Path | None = None,
-        p_show_background: bool = True,
+        p_show_background: bool = False,
         p_background_alpha: float = 1.0,
         p_background_fit: str = 'cover',
         p_background_interpolation: str = 'bilinear',
         p_foreground_image: str | Path | None = None,
-        p_show_foreground: bool = True,
+        p_show_foreground: bool = False,
         p_foreground_alpha: float = 0.8,
         p_foreground_size: float = 0.15,
         p_foreground_position: str = 'bottom-right',
@@ -591,7 +592,7 @@ class PlotSettings(KWArgs):
                 return p_value
         elif p_name == 'resolution':
             if isinstance(p_value, Integral) and not isinstance(p_value, bool):
-                if 1 <= p_value <= 256:
+                if 1 <= p_value <= 5000:
                     return int(p_value)
         elif self._is_finite_number(p_value=p_value):
             if (
