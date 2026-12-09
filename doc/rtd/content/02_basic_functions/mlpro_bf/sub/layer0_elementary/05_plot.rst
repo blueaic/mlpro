@@ -197,7 +197,9 @@ Open **Video Recording** in the figure host's settings to configure the output.
   range extends from 854 × 480 to 7680 × 4320 (8K UHD), including 3840 × 2160 (4K UHD).
   Fixed ratios determine the output width independently of window size. Free uses the
   drawable canvas ratio and aligns the width for the encoder. The selected height stays
-  the same when the ratio changes. Output size shows the effective dimensions. Older
+  the same when the ratio changes. Each choice shows its effective pixel dimensions and name.
+  The list updates with the current aspect ratio, drawable size in Free mode, and format.
+  The Output size field shows the selected choice's dimensions. Older
   DPI-only preferences start at 1080p.
 - **Playback FPS** offers 15, 25, 30 and 60, with 25 as the default. MP4 uses the exact selected
   constant rate. GIF uses native delays quantized to 10 ms and can merge identical consecutive

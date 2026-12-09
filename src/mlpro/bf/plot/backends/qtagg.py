@@ -597,7 +597,7 @@ class PlotBackendqtagg(PlotBackend):
             'show_grids': 'Show grid lines without changing axis decorations.',
             'show_legend': 'Show the legend. Hidden legends retain their entries.',
             'force_fg': 'Keep the figure above other windows while monitoring the stream.',
-            'show_statusbar': 'Show processed instances, completed refreshes and average FPS.',
+            'show_statusbar': 'Show processed instances, completed refreshes and rolling FPS.',
             'video_format': 'MP4 uses FFmpeg. GIF uses Pillow.',
             'video_aspect_ratio': 'Set the drawable canvas ratio or keep its current geometry.',
             'video_height': 'Choose the output height in pixels, independent of window size.',
@@ -1128,14 +1128,24 @@ class _QtFigureSession:
 
 
 # --------------------------------------------------------------------------------------------------
-    def _frame_size(self) -> tuple[int, int]:
+    def _frame_size(self, p_height: int | None = None) -> tuple[int, int]:
         """
-        Return drawable output width and height in encoder pixels.
+        Resolve encoder dimensions for the recording, preview or a resolution choice.
+
+        Parameters
+        ----------
+        p_height : int or None, optional
+            Candidate output height in pixels. None uses the selected recording height.
+
+        Returns
+        -------
+        tuple[int, int]
+            Output width and height in encoder pixels.
         """
 
-        # 1. Match the native H.264 writer's downward even alignment.
+        # 1. Resolve the fixed preset or align the free width for the current format.
         settings = self.figure._mlpro_settings
-        height = settings.video_height
+        height = settings.video_height if p_height is None else p_height
         ratio = settings.video_aspect_ratio
         if ratio == '16:9':
             widths = (854, 1280, 1920, 2560, 3840, 7680)
@@ -1175,11 +1185,12 @@ class _QtFigureSession:
             field = form.findChild(QtWidgets.QComboBox, name)
             field.setEnabled(self.writer is None)
             if name == 'video_height':
-                labels = ('480p', 'HD', 'Full HD', 'QHD', '4K UHD', '8K UHD')
+                labels = ('480p', 'HD', '1080p / Full HD', '1440p / QHD', '4K UHD', '8K UHD')
                 for index, height_option in enumerate(settings._video_choices[name]):
                     label = (labels[index] if settings.video_aspect_ratio == '16:9'
                              else f'{height_option}p')
-                    field.setItemText(index, label)
+                    choice_width, choice_height = self._frame_size(p_height=height_option)
+                    field.setItemText(index, f'{choice_width} × {choice_height} ({label})')
             if name == 'video_crf':
                 visible = settings.video_format == 'MP4'
                 field.setVisible(visible)

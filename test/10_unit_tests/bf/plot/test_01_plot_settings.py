@@ -882,6 +882,13 @@ def test_recording_options_and_refresh_accounting(qt_plot, monkeypatch, tmp_path
     qt_plot._edit_plot_option(p_name='video_format', p_value='GIF')
     qt_plot._edit_plot_option(p_name='video_height', p_value=480)
 
+    qt_plot._plot_backend._show_settings(p_plot=qt_plot)
+    dialog = canvas._mlpro_settings_dialog
+    resolution = dialog.findChild(QtWidgets.QComboBox, 'video_height')
+    dimensions = dialog.findChild(QtWidgets.QLabel, 'mlpro-recording-dimensions')
+    assert resolution.currentText() == '640 × 480 (480p)'
+    assert dimensions.text() == '640 × 480 px'
+
     # 2. Select a path and spy on native writer operations.
     operations = []
     output = tmp_path / 'recorded.gif'
@@ -913,6 +920,8 @@ def test_recording_options_and_refresh_accounting(qt_plot, monkeypatch, tmp_path
     old_frames = session.frames
     session.record_action.trigger()
     assert session.record_action.text() == 'Stop'
+    assert not resolution.isEnabled()
+    assert dimensions.text() == '640 × 480 px'
     assert session.window.minimumSize() == session.window.maximumSize()
     with pytest.raises(ParamError):
         qt_plot._edit_plot_option(p_name='video_fps', p_value=60)
@@ -937,6 +946,7 @@ def test_recording_options_and_refresh_accounting(qt_plot, monkeypatch, tmp_path
     assert operations == ['setup', 'grab', 'grab', 'finish']
     assert output.read_bytes() == b'finished'
     assert session.record_action.text() == 'Record'
+    assert resolution.isEnabled()
     assert limits == (session.window.minimumSize(), session.window.maximumSize())
     restored = PlotSettings(p_view='3D')
     config, key = settings._plot_config
@@ -1128,10 +1138,23 @@ def test_recording_output_geometry(qt_plot, report_summary):
     Resolve all supported resolutions for each ratio and migrate a legacy preference.
     """
 
+    from matplotlib.backends.qt_compat import QtWidgets
+
     figure = qt_plot._figure
     session = figure._mlpro_qt_session
     settings = qt_plot.get_plot_settings()
     heights = (480, 720, 1080, 1440, 2160, 4320)
+    qt_plot._plot_backend._show_settings(p_plot=qt_plot)
+    dialog = figure.canvas._mlpro_settings_dialog
+    resolution = dialog.findChild(QtWidgets.QComboBox, 'video_height')
+    dimensions = dialog.findChild(QtWidgets.QLabel, 'mlpro-recording-dimensions')
+    statusbar = dialog.findChild(QtWidgets.QCheckBox, 'show_statusbar')
+    assert 'rolling FPS' in statusbar.toolTip()
+    assert session.labels[2].text().startswith('FPS: ')
+
+    def labels():
+        return [resolution.itemText(index) for index in range(resolution.count())]
+
     for ratio, widths in (
         ('16:9', (854, 1280, 1920, 2560, 3840, 7680)),
         ('4:3', (640, 960, 1440, 1920, 2880, 5760)),
@@ -1139,6 +1162,14 @@ def test_recording_output_geometry(qt_plot, report_summary):
         ('Free', None),
     ):
         qt_plot._edit_plot_option(p_name='video_aspect_ratio', p_value=ratio)
+        names = ('480p', 'HD', '1080p / Full HD', '1440p / QHD', '4K UHD', '8K UHD')
+        if widths is not None:
+            if ratio != '16:9':
+                names = tuple(f'{height}p' for height in heights)
+            assert labels() == [
+                f'{width} × {height} ({name})'
+                for width, height, name in zip(widths, heights, names)
+            ]
         for index, height in enumerate(heights):
             qt_plot._edit_plot_option(p_name='video_height', p_value=height)
             width, output_height = session._frame_size()
@@ -1148,6 +1179,28 @@ def test_recording_output_geometry(qt_plot, report_summary):
             else:
                 drawable_ratio = figure.canvas.width() / figure.canvas.height()
                 assert abs(width - height * drawable_ratio) <= 1
+
+    resolution.setCurrentIndex(resolution.findData(4320))
+    canvas = figure.canvas
+    for target_width in (601, 621):
+        session.window.resize(
+            session.window.width() + target_width - canvas.width(),
+            session.window.height() + 480 - canvas.height(),
+        )
+        QtWidgets.QApplication.processEvents()
+        assert (canvas.width(), canvas.height()) == (target_width, 480)
+        for video_format, alignment in (('MP4', 2), ('GIF', 1)):
+            qt_plot._edit_plot_option(p_name='video_format', p_value=video_format)
+            expected_widths = [
+                round(height * target_width / (480 * alignment)) * alignment
+                for height in heights
+            ]
+            assert labels() == [
+                f'{width} × {height} ({height}p)'
+                for width, height in zip(expected_widths, heights)
+            ]
+            assert resolution.currentData() == settings.video_height == 4320
+            assert dimensions.text() == f'{expected_widths[-1]} × 4320 px'
 
     qt_plot._edit_plot_option(p_name='video_aspect_ratio', p_value='16:9')
     session.window.resize(session.window.width() + 40, session.window.height() + 25)
