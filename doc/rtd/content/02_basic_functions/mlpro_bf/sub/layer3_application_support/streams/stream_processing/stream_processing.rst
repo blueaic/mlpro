@@ -144,11 +144,19 @@ task and master figures draw any pending changes and service events, even when c
 final waiting are disabled. The workflow also checks event-driven helpers outside the
 packet graph. This redraw bypasses the step rate and refresh ceiling and preserves the
 automatic draw timestamp and camera position. Clean figures need no redraw.
+Active recordings, including those on independent task and helper figures, are finalized after
+the last eligible draw and before optional inspection. Early End finishes admitted work before
+finalizing its recordings.
+
+With the Qt status bar enabled, a workflow figure counts ordinary new entries at workflow input
+after successful processing. A task with its own figure counts entries at its resolved task input.
+Tasks sharing the workflow figure do not count their downstream deliveries again. Obsolete
+entries and control packets, including end of stream, do not increase the count.
 
 With ``p_wait_at_end=True`` and eligible Qt controls, the plots stay open after the final
 redraw for inspection, native navigation, live settings and Save. Press **End** to return
 from the scenario.
-Use End for normal termination rather than closing the master window.
+End returns from the scenario with the final figure still available for inspection.
 
 **Visualization and helpers.** StreamTask and StreamWorkflow provide default 2D, 3D, and nD visualization for numeric feature data. The current stream subsystem also provides **StreamHelper** and **StreamTaskHelper** as extension points for additional task-related visualization or event-driven helper functionality without putting that logic into the processing task itself.
 

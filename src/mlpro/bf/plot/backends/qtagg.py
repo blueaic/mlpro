@@ -12,6 +12,7 @@
 # -- 2026-12-08  0.5.0     DA       Synchronize native stream actions and editors
 # -- 2026-12-09  0.6.0     DA       Add toolbar access and grouped live plot settings
 # --                                - Add visual markers, contextual help and resolution feedback
+# --                                - Add figure recording, status metrics and documentation link
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -23,6 +24,11 @@ This module provides an integration for Matplotlib backend 'qtagg'.
 
 # Python imports
 from collections.abc import Callable
+from importlib.resources import as_file, files
+from pathlib import Path
+from subprocess import PIPE, STDOUT, run
+from tempfile import NamedTemporaryFile
+from time import monotonic
 from weakref import WeakKeyDictionary, ref
 
 # 3rd party imports
@@ -257,7 +263,7 @@ class PlotBackendqtagg(PlotBackend):
 # --------------------------------------------------------------------------------------------------
     def add_settings_menu(self, p_figure: Figure, p_plots: dict) -> None:
         """
-        Attach one settings button to the right of the navigation toolbar.
+        Attach the settings button and documentation action to the navigation toolbar.
         """
 
         # 1. Track the last interacted axes and keep the settings affordance rightmost.
@@ -281,7 +287,24 @@ class PlotBackendqtagg(PlotBackend):
         button.setFont(font)
         button.setObjectName('mlpro-plot-settings-button')
         button.setToolTip('Plot settings')
-        canvas._mlpro_settings_actions = toolbar.addWidget(spacer), toolbar.addWidget(button)
+        session = _QtFigureSession(p_figure=p_figure)
+        p_figure._mlpro_qt_session = session
+        toolbar.addAction(session.record_action)
+        with as_file(files(__package__).joinpath('favicon.ico')) as icon_path:
+            icon = QtGui.QIcon(QtGui.QPixmap(str(icon_path)))
+        documentation = QtGui.QAction(icon, 'MLPro documentation', toolbar)
+        documentation.setObjectName('mlpro-documentation-action')
+        documentation.setToolTip(
+            'MLPro – The integrative middleware framework for standardized machine learning '
+            'in Python'
+        )
+        documentation.triggered.connect(
+            lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl('https://mlpro.readthedocs.io/'))
+        )
+        canvas._mlpro_settings_actions = (
+            session.record_action, toolbar.addWidget(spacer), toolbar.addWidget(button), documentation
+        )
+        toolbar.addAction(documentation)
         canvas._mlpro_settings_ordinals = WeakKeyDictionary()
         canvas._mlpro_settings_next_ordinal = 1
 
@@ -315,6 +338,10 @@ class PlotBackendqtagg(PlotBackend):
 
         # 1. Release native controls owned by this plot session.
         canvas = p_figure.canvas
+        session = getattr(p_figure, '_mlpro_qt_session', None)
+        if session is not None:
+            session.close()
+            del p_figure._mlpro_qt_session
         actions = getattr(canvas, '_mlpro_settings_actions', ())
         for action in actions:
             canvas.toolbar.removeAction(action)
@@ -394,7 +421,7 @@ class PlotBackendqtagg(PlotBackend):
         def refresh(p_selected=None, p_force=False):
             nonlocal signature
             plots = {}
-            for plot, (settings, axes) in figure._mlpro_plots.items():
+            for plot, (settings, axes) in getattr(figure, '_mlpro_plots', {}).items():
                 plots.setdefault(settings, plot)
             if not plots:
                 return
@@ -438,7 +465,9 @@ class PlotBackendqtagg(PlotBackend):
             canvas._mlpro_settings_dialog = None
             canvas._mlpro_refresh_targets = None
 
-        draw_connection = canvas.mpl_connect('draw_event', lambda _event: refresh())
+        draw_connection = canvas.mpl_connect(
+            'draw_event', lambda event: refresh() if not event.canvas.is_saving() else None
+        )
         dialog.destroyed.connect(lambda: canvas.mpl_disconnect(draw_connection))
         canvas._mlpro_refresh_targets = refresh
         targets.currentIndexChanged.connect(render)
@@ -527,6 +556,13 @@ class PlotBackendqtagg(PlotBackend):
             'show_grids': 'Show grid lines without changing axis decorations.',
             'show_legend': 'Show the legend. Hidden legends retain their entries.',
             'force_fg': 'Keep the figure above other windows while monitoring the stream.',
+            'show_statusbar': 'Show processed instances, completed refreshes and average FPS.',
+            'video_format': 'MP4 uses FFmpeg. GIF uses Pillow.',
+            'video_aspect_ratio': 'Set the drawable canvas ratio or keep its current geometry.',
+            'video_dpi': 'Output resolution in dots per inch.',
+            'video_fps': 'Playback frames per second. GIF uses native delay rounding.',
+            'video_crf': 'H.264 compression quality. Lower values retain more detail.',
+
             'max_fps': (
                 'Cap redraws in frames per second. Zero disables the cap. Lower it to save '
                 'rendering time.'
@@ -758,6 +794,7 @@ class PlotBackendqtagg(PlotBackend):
             option('show_legend', 'Show legend')
         if owns_figure:
             option('force_fg', 'Keep window on top')
+            option('show_statusbar', 'Show status bar')
 
         layout = group(column, 'Refresh and stream pacing', True)
         if owns_figure:
@@ -792,22 +829,6 @@ class PlotBackendqtagg(PlotBackend):
                 option(f'view_3d_auto_rotate_{name}', f'{name.title()} increment',
                        p_parse=float)
 
-        for layer in ('background', 'foreground') if owns_figure else ():
-            layout = group(column, f'{layer.title()} image')
-            name = f'{layer}_image'
-            path(name, 'Local image file', getattr(settings, name),
-                 lambda value, key=name: apply(key, value))
-            option(f'show_{layer}', f'Show {layer} image')
-            option(f'{layer}_alpha', 'Layer opacity (0–1)', p_parse=float)
-            if layer == 'background':
-                option('background_fit', 'Canvas fit', choices(settings._image_fits))
-                option('background_interpolation', 'Image interpolation',
-                       choices(('nearest', 'bilinear')))
-            else:
-                option('foreground_size', 'Width (0 < value ≤ 1)', p_parse=float)
-                option('foreground_position', 'Canvas anchor', choices(settings._foreground_positions))
-                option('foreground_margin', 'Edge margin (0 ≤ value < 0.5)', p_parse=float)
-
         if owns_axes and axes.name == '3d':
             planes = group(column, '3D Plane Images')
             for slot, plane in enumerate(settings.view_3d_image_planes):
@@ -833,18 +854,17 @@ class PlotBackendqtagg(PlotBackend):
 
         eligible = any(hasattr(plot, '_style_stream_markers')
                        for plot, (bound, _) in figure._mlpro_plots.items() if bound is settings)
-        data_3d = eligible and settings.view == settings.C_VIEW_3D
-        if data_3d:
-            points = group(column, '3D Data Points')
+        if eligible and settings.view in (settings.C_VIEW_2D, settings.C_VIEW_3D):
+            points = group(column, f'{settings.view} Data Points')
             layout = group(points, 'Temporal Fading', p_nested=True)
-            option('temporal_fading', 'Fade older visible 3D observations')
+            option('temporal_fading', 'Fade older visible observations')
             option('fading_min_alpha', 'Oldest opacity factor (0–1)', p_parse=float)
             option('fading_curve', 'Age curve', choices(('linear', 'exponential')))
-        if eligible and settings.view in (settings.C_VIEW_2D, settings.C_VIEW_3D):
+
             from matplotlib.colors import CSS4_COLORS, to_rgba
             from matplotlib.markers import MarkerStyle
 
-            layout = group(points if data_3d else column, 'Marker Style', p_nested=data_3d)
+            layout = group(points, 'Marker Style', p_nested=True)
             ink = panel.palette().color(QtGui.QPalette.ColorRole.Text)
             symbols = [('Default', None)] + [
                 (name.replace('_', ' ').capitalize(), symbol, _marker_icon(symbol, ink))
@@ -873,8 +893,45 @@ class PlotBackendqtagg(PlotBackend):
                 option(
                     f'marker_{name}', label, p_parse=lambda value: float(value) if value else None
                 )
+        if owns_figure:
+            layout = group(column, 'Video Recording')
+            for name, label in (
+                ('video_format', 'Format'),
+                ('video_aspect_ratio', 'Aspect ratio'),
+                ('video_dpi', 'Quality (DPI)'),
+                ('video_fps', 'Playback FPS'),
+                ('video_crf', 'Compression quality'),
+            ):
+                entries = choices(settings._video_choices[name])
+                if name == 'video_crf':
+                    entries = list(zip(('Maximum', 'High', 'Standard', 'Compact'),
+                                       settings._video_choices[name]))
+                option(name, label, entries)
+            dimensions = QtWidgets.QLabel(panel)
+            dimensions.setObjectName('mlpro-recording-dimensions')
+            layout.addRow('Output size', dimensions)
+
+        for layer in ('background', 'foreground') if owns_figure else ():
+            layout = group(column, f'{layer.title()} Image')
+            name = f'{layer}_image'
+            path(name, 'Local image file', getattr(settings, name),
+                 lambda value, key=name: apply(key, value))
+            option(f'show_{layer}', f'Show {layer} image')
+            option(f'{layer}_alpha', 'Layer opacity (0–1)', p_parse=float)
+            if layer == 'background':
+                option('background_fit', 'Canvas fit', choices(settings._image_fits))
+                option('background_interpolation', 'Image interpolation',
+                       choices(('nearest', 'bilinear')))
+            else:
+                option('foreground_size', 'Width (0 < value ≤ 1)', p_parse=float)
+                option('foreground_position', 'Canvas anchor',
+                       choices(settings._foreground_positions))
+                option('foreground_margin', 'Edge margin (0 ≤ value < 0.5)', p_parse=float)
+
         column.addStretch()
         p_scroll.setWidget(panel)
+        if owns_figure:
+            figure._mlpro_qt_session.refresh_recording_form()
 
 
 # --------------------------------------------------------------------------------------------------
@@ -927,6 +984,397 @@ class PlotBackendqtagg(PlotBackend):
             state_qt = QtCore.Qt.WindowState.WindowNoState
 
         window.setWindowState(state_qt)
+
+
+
+
+
+
+
+# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
+class _QtFigureSession:
+    """
+    Own recording and visualization statistics for one native Qt figure.
+
+    Parameters
+    ----------
+    p_figure : Figure
+        Hosted Matplotlib figure.
+    """
+
+# --------------------------------------------------------------------------------------------------
+    def __init__(self, p_figure: Figure) -> None:
+        # 1. Bind native controls to the figure's window.
+        self.figure = p_figure
+        self.canvas = p_figure.canvas
+        self.window = self.canvas.manager.window
+        self.statusbar = QtWidgets.QStatusBar(self.window)
+        self.window.setStatusBar(self.statusbar)
+        self.labels = tuple(QtWidgets.QLabel(self.statusbar) for _ in range(3))
+        for label in self.labels:
+            self.statusbar.addWidget(label)
+        self.record_action = QtGui.QAction('Record', self.window)
+        self.record_action.setObjectName('mlpro-record-action')
+        self.record_action.setCheckable(True)
+        self.record_action.triggered.connect(self.toggle_recording)
+        self._update_record_action()
+
+        # 2. Start the clock and attach safe window and geometry callbacks.
+        self.started = monotonic()
+        self.frames = 0
+        self.instances = 0
+        self.writer = None
+        self._capturing = False
+        self._close_id = self.canvas.mpl_connect('close_event', self._close_window)
+        self._resize_id = self.canvas.mpl_connect(
+            'resize_event', lambda _event: self.refresh_recording_form()
+        )
+
+
+# --------------------------------------------------------------------------------------------------
+    def apply_settings(self, p_resize: bool) -> None:
+        """
+        Apply host status and video preferences.
+
+        Parameters
+        ----------
+        p_resize : bool
+            Whether to apply a fixed aspect ratio to the drawable canvas.
+        """
+
+        # 1. Keep the existing canvas height when applying a fixed ratio.
+        settings = self.figure._mlpro_settings
+        height = self.canvas.height()
+        if self.statusbar.isHidden() == settings.show_statusbar:
+            bar_height = self.statusbar.sizeHint().height()
+            self.statusbar.setVisible(settings.show_statusbar)
+            if self.writer is not None:
+                height_delta = bar_height if settings.show_statusbar else -bar_height
+                self.window.setFixedHeight(self.window.height() + height_delta)
+
+        if p_resize and self.writer is None and settings.video_aspect_ratio != 'Free':
+            width_ratio, height_ratio = map(int, settings.video_aspect_ratio.split(':'))
+            width = max(1, round(height * width_ratio / height_ratio))
+            self.window.layout().activate()
+            extra_width = self.window.width() - self.canvas.width()
+            extra_height = self.window.height() - self.canvas.height()
+            self.window.resize(width + extra_width, height + extra_height)
+
+        self.update_status()
+        self.refresh_recording_form()
+
+
+# --------------------------------------------------------------------------------------------------
+    def update_status(self) -> None:
+        """
+        Show the figure's current metrics without affecting the plot canvas.
+        """
+
+        # 1. Preserve counts and elapsed time when the status bar is hidden.
+        if self.statusbar.isHidden():
+            return
+        host = getattr(self.figure, '_mlpro_host', None)
+        instances = self.instances if getattr(host, '_has_plot_input_boundary', False) else 'N/A'
+        elapsed = monotonic() - self.started
+        fps = self.frames / elapsed if elapsed > 0 else 0
+        for label, text in zip(
+            self.labels, (f'Instances: {instances}', f'Frames: {self.frames}', f'FPS: {fps:.1f}')
+        ):
+            label.setText(text)
+
+
+# --------------------------------------------------------------------------------------------------
+    def _frame_size(self) -> tuple[int, int]:
+        """
+        Return drawable output width and height in encoder pixels.
+        """
+
+        # 1. Match the native H.264 writer's downward even alignment.
+        settings = self.figure._mlpro_settings
+        alignment = 2 if settings.video_format == 'MP4' else 1
+        width, height = self.figure.get_size_inches() * settings.video_dpi
+        return int(width) // alignment * alignment, int(height) // alignment * alignment
+
+
+# --------------------------------------------------------------------------------------------------
+    def refresh_recording_form(self) -> None:
+        """
+        Refresh resolved output dimensions and active recording locks in the live editor.
+        """
+
+        # 1. Leave an absent or axes-only form alone.
+        dialog = getattr(self.canvas, '_mlpro_settings_dialog', None)
+        if dialog is None:
+            return
+        scroll = dialog.findChild(QtWidgets.QScrollArea)
+        form = scroll.widget() if scroll is not None else None
+        dimensions = form.findChild(QtWidgets.QLabel, 'mlpro-recording-dimensions') if form else None
+        if dimensions is None:
+            return
+
+        # 2. Reconcile choices without reconstructing the editor.
+        settings = self.figure._mlpro_settings
+        if settings is None:
+            return
+        width, height = self.writer.frame_size if self.writer is not None else self._frame_size()
+        dimensions.setText(f'{width} × {height} px')
+        for name in settings._video_choices:
+            field = form.findChild(QtWidgets.QComboBox, name)
+            field.setEnabled(self.writer is None)
+            if name == 'video_crf':
+                visible = settings.video_format == 'MP4'
+                field.setVisible(visible)
+                form.findChild(QtWidgets.QLabel, name + '_label').setVisible(visible)
+
+
+# --------------------------------------------------------------------------------------------------
+    def _update_record_action(self, p_active: bool = False) -> None:
+        """
+        Set the action icon, label and checked state.
+
+        Parameters
+        ----------
+        p_active : bool
+            Whether a writer is active.
+        """
+
+        # 1. Draw a red recording dot or stop square on the native toolbar action.
+        icon = QtGui.QPixmap(20, 20)
+        icon.fill(QtCore.Qt.GlobalColor.transparent)
+        painter = QtGui.QPainter(icon)
+        painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        painter.setPen(QtCore.Qt.PenStyle.NoPen)
+        painter.setBrush(QtGui.QColor('#c62828'))
+        if p_active:
+            painter.drawRect(4, 4, 12, 12)
+        else:
+            painter.drawEllipse(3, 3, 14, 14)
+        painter.end()
+        self.record_action.setIcon(QtGui.QIcon(icon))
+        self.record_action.setChecked(p_active)
+        self.record_action.setText('Stop' if p_active else 'Record')
+        self.record_action.setToolTip(
+            'Stop and save the recording' if p_active else 'Record this figure to a video file'
+        )
+
+
+# --------------------------------------------------------------------------------------------------
+    def toggle_recording(self) -> None:
+        """
+        Start recording after file selection, or finish the active recording.
+        """
+
+        # 1. Stop immediately when the action already owns a writer.
+        if self.writer is not None:
+            self.figure._mlpro_host._draw_pending_plot(p_service_events=False)
+            self.stop()
+            return
+        self._update_record_action()
+        settings = self.figure._mlpro_settings
+        extension = settings.video_format.lower()
+        selected, _ = QtWidgets.QFileDialog.getSaveFileName(
+            self.window, 'Record figure', '', f'{settings.video_format} (*.{extension})'
+        )
+        if not selected:
+            return
+        target = Path(selected)
+        if target.suffix.lower() != f'.{extension}':
+            target = target.with_name(f'{target.name}.{extension}')
+
+        # 2. Preflight the native writer and stage output in the selected directory.
+        from matplotlib.animation import FFMpegWriter, PillowWriter
+
+        temporary = None
+        try:
+            width, height = self._frame_size()
+            if min(width, height) <= 0:
+                raise ValueError('The canvas is too small at the selected recording DPI.')
+            if extension == 'mp4':
+                if not FFMpegWriter.isAvailable():
+                    raise RuntimeError('FFmpeg is unavailable.')
+                encoder = run(
+                    [FFMpegWriter.bin_path(), '-hide_banner', '-h', 'encoder=libx264'],
+                    stdout=PIPE, stderr=STDOUT, text=True, timeout=5, check=True,
+                )
+                if 'Encoder libx264 ' not in encoder.stdout:
+                    raise RuntimeError('FFmpeg has no libx264 H.264 encoder.')
+                writer = FFMpegWriter(
+                    fps=settings.video_fps, codec='h264', bitrate=-1,
+                    extra_args=['-c:v', 'libx264', '-crf', str(settings.video_crf),
+                                '-preset', 'slow', '-pix_fmt', 'yuv420p'],
+                )
+            else:
+                if not PillowWriter.isAvailable():
+                    raise RuntimeError('Pillow is unavailable.')
+                writer = PillowWriter(fps=settings.video_fps)
+            with NamedTemporaryFile(dir=target.parent, suffix=target.suffix, delete=False) as file:
+                temporary = Path(file.name)
+            self._export_geometry = (
+                (width + 0.125) / settings.video_dpi, (height + 0.125) / settings.video_dpi
+            )
+            self._export(p_operation=lambda: writer.setup(
+                fig=self.figure, outfile=temporary, dpi=settings.video_dpi
+            ))
+        except Exception as error:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
+            self._show_recording_error(p_error=error)
+            return
+
+        # 3. Freeze the drawable geometry and the recording choices.
+        self.writer = writer
+        self._temporary = temporary
+        self._target = target
+        self._captured = 0
+        self._window_limits = self.window.minimumSize(), self.window.maximumSize()
+        self._canvas_limits = self.canvas.minimumSize(), self.canvas.maximumSize()
+        self.canvas.setFixedSize(self.canvas.size())
+        self.window.setFixedSize(self.window.size())
+        self._update_record_action(p_active=True)
+        self.refresh_recording_form()
+
+
+# --------------------------------------------------------------------------------------------------
+    def _export(self, p_operation: Callable) -> None:
+        """
+        Run the native writer operation on the same figure without resizing its Qt canvas.
+
+        Parameters
+        ----------
+        p_operation : Callable
+            Native setup or frame submission operation.
+        """
+
+        # 1. Use a non-window canvas while the writer applies its aligned size.
+        from matplotlib import rc_context
+        from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+        figure = self.figure
+        original_size = figure.get_size_inches()
+        was_stale = figure.stale
+        self._capturing = True
+        FigureCanvasAgg(figure)
+        try:
+            figure.set_size_inches(*self._export_geometry, forward=False)
+            with rc_context({'savefig.bbox': None}):
+                p_operation()
+        finally:
+            figure.set_size_inches(*original_size, forward=False)
+            figure.set_canvas(self.canvas)
+            figure.stale = was_stale
+            self._capturing = False
+
+
+# --------------------------------------------------------------------------------------------------
+    def complete_refresh(self) -> None:
+        """
+        Count and optionally capture one completed on-screen refresh.
+        """
+
+        # 1. Ignore rendering initiated by the writer or another export.
+        if self._capturing or self.canvas.is_saving():
+            return
+        self.frames += 1
+        self.update_status()
+        if self.writer is None:
+            return
+        try:
+            self._export(p_operation=self.writer.grab_frame)
+            self._captured += 1
+        except Exception as error:
+            self.stop(p_error=error)
+
+
+# --------------------------------------------------------------------------------------------------
+    def stop(self, p_error: Exception | None = None) -> None:
+        """
+        Finish a recording and restore normal geometry even on writer failure.
+
+        Parameters
+        ----------
+        p_error : Exception or None
+            Failure from frame capture, if any.
+        """
+
+        # 1. Clear the session before finalizing so callbacks cannot submit new frames.
+        writer = self.writer
+        if writer is None:
+            return
+        self.writer = None
+        self.canvas.setMinimumSize(self._canvas_limits[0])
+        self.canvas.setMaximumSize(self._canvas_limits[1])
+        self.window.setMinimumSize(self._window_limits[0])
+        self.window.setMaximumSize(self._window_limits[1])
+        self._update_record_action()
+        self.refresh_recording_form()
+
+        # 2. Publish complete, nonempty files only.
+        try:
+            writer.finish()
+            if p_error is None and self._captured:
+                self._temporary.replace(self._target)
+        except Exception as error:
+            if self._captured and p_error is None:
+                p_error = error
+        finally:
+            self._temporary.unlink(missing_ok=True)
+        if p_error is not None:
+            self._show_recording_error(p_error=p_error)
+
+
+# --------------------------------------------------------------------------------------------------
+    def _show_recording_error(self, p_error: Exception) -> None:
+        """
+        Show a writer or file error without stopping stream processing.
+
+        Parameters
+        ----------
+        p_error : Exception
+            Recording failure.
+        """
+
+        # 1. Use a non-blocking native notification.
+        message = QtWidgets.QMessageBox(self.window)
+        message.setAttribute(QtCore.Qt.WidgetAttribute.WA_DeleteOnClose)
+        message.setIcon(QtWidgets.QMessageBox.Icon.Warning)
+        message.setWindowTitle('Video recording')
+        message.setText(str(p_error))
+        message.open()
+
+
+# --------------------------------------------------------------------------------------------------
+    def _close_window(self, p_event) -> None:
+        """
+        Finalize any pending frame before the native canvas closes.
+
+        Parameters
+        ----------
+        p_event : CloseEvent
+            Native Matplotlib close event.
+        """
+
+        # 1. Do not service a second round of GUI events during window closure.
+        host = getattr(self.figure, '_mlpro_host', None)
+        if host is not None and self.writer is not None:
+            host._draw_pending_plot(p_service_events=False)
+            self.stop()
+        controls = getattr(self.figure, '_mlpro_stream_controls', None)
+        if controls is not None and host is not None:
+            host.end()
+
+
+# --------------------------------------------------------------------------------------------------
+    def close(self) -> None:
+        """
+        Release this figure's session when its final plot binding is removed.
+        """
+
+        # 1. Finish recording and detach all session-specific callbacks and controls.
+        self.stop()
+        self.canvas.mpl_disconnect(self._close_id)
+        self.canvas.mpl_disconnect(self._resize_id)
+        self.window.setStatusBar(None)
 
 
 

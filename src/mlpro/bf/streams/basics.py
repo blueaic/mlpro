@@ -104,8 +104,10 @@
 # -- 2026-12-07  3.7.0     DA       Add stream control instances, packet stepping and end of stream
 # --                                - handling
 # -- 2026-12-08  3.8.0     DA       Handle immutable controls and service Qt between packets
-# -- 2026-12-09  3.9.0     DA       Style stream markers using one native 3D scatter
+# -- 2026-12-09  3.9.0     DA       Style stream markers using native 2D and 3D scatter
 # --                                - Redraw pending plots at natural exhaustion
+# --                                - Count stream input and finalize recordings at safe boundaries
+# --                                - Trim ND histories in place and avoid redundant limit scans
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -1204,6 +1206,9 @@ class StreamTask(Task):
     """
     Template class for stream-based tasks.
 
+    Base 2D and 3D views use persistent scatter markers with optional retained-point fading.
+    A hosted Qt figure counts ordinary input entries once at its processing boundary.
+
     Parameters
     ----------
     p_name : str
@@ -1224,6 +1229,8 @@ class StreamTask(Task):
     p_kwargs : dict
         Further optional named parameters.
     """
+
+    _has_plot_input_boundary = True
 
     C_TYPE = 'Stream-Task'
 
@@ -1341,11 +1348,30 @@ class StreamTask(Task):
         if control:
             self._process_ctrl_instance(p_instance=first[1])
         else:
+            figure = getattr(self, '_figure', None)
+            tracks_input = (
+                self._visualize and self._plot_backend.on_gui_thread()
+                and (figure is None or getattr(figure, '_mlpro_host', None) is self)
+            )
+            count = 0
+            if tracks_input:
+                count = sum(
+                    kind == InstTypeNew and not isinstance(instance, InstanceControl)
+                    for kind, instance in p_instances.values()
+                )
             self._run(p_instances=p_instances)
+            if count:
+                if self._figure is None:
+                    self.init_plot()
+                figure = self._figure
+                session = getattr(figure, '_mlpro_qt_session', None)
+                if session is not None and figure._mlpro_host is self:
+                    session.instances += count
+                    session.update_status()
 
         # 2. Publish the result through the existing shared-object route.
         shared = self.get_so()
-        if shared is not None or not control:
+        if shared is not None:
             shared.set_instances(p_task_id=self.get_tid(), p_instances=p_instances)
 
 
@@ -1587,6 +1613,10 @@ class StreamTask(Task):
         if first is not None and isinstance(first[1], InstanceControl):
             if isinstance(first[1], InstanceEOS):
                 self._draw_pending_plot()
+                figure = getattr(self, '_figure', None)
+                session = getattr(figure, '_mlpro_qt_session', None)
+                if session is not None and figure._mlpro_host is self and self.get_so() is None:
+                    session.stop()
             return None
 
         return p_instances, first
@@ -1621,71 +1651,50 @@ class StreamTask(Task):
         if p_name == 'plot_horizon' and settings.view == PlotSettings.C_VIEW_ND:
             self._apply_nd_horizon()
         elif p_name == 'dark_mode' or p_name.startswith(('marker_', 'fading_', 'temporal_')):
-            line = getattr(self, '_plot_2d_plot', None)
-            scatter = getattr(self, '_plot_3d_plot', None)
-            if line is not None and line.axes is settings.axes:
-                if p_name == 'dark_mode':
-                    line.set_color(self._stream_marker_color())
-                self._style_stream_markers(p_artist=line)
+            artist_name = '_plot_3d_plot' if settings.view == PlotSettings.C_VIEW_3D else (
+                '_plot_2d_plot'
+            )
+            scatter = getattr(self, artist_name, None)
             if scatter is not None and scatter.axes is settings.axes:
-                self._style_3d_markers()
+                self._style_stream_markers(p_artist=scatter)
 
 
 # --------------------------------------------------------------------------------------------------
     def _style_stream_markers(self, p_artist) -> None:
         """
-        Apply and restore the style of the native 2D marker line.
-        """
-
-        # 1. Restore the original marker style when overrides stop.
-        settings = self._plot_settings
-        styled = any(getattr(settings, name) is not None for name in settings._optional_styles[1:])
-        if styled or hasattr(p_artist, '_mlpro_marker_baseline'):
-            from matplotlib.markers import MarkerStyle
-
-            if not hasattr(p_artist, '_mlpro_marker_baseline'):
-                p_artist._mlpro_marker_baseline = (
-                    p_artist.get_marker(), p_artist.get_markersize(), p_artist.get_alpha(),
-                    p_artist.get_markeredgewidth(),
-                )
-            marker, size, alpha, width = p_artist._mlpro_marker_baseline
-            p_artist.set_marker(settings.marker_shape or marker)
-            p_artist.set_markersize(settings.marker_size or size)
-            p_artist.set_alpha(alpha if settings.marker_alpha is None else settings.marker_alpha)
-            p_artist.set_markeredgewidth(
-                width if settings.marker_edge_width is None else settings.marker_edge_width
-            )
-            p_artist.set_markeredgecolor(
-                'auto' if settings.marker_edge_color is None else settings.marker_edge_color
-            )
-            filled = MarkerStyle(p_artist.get_marker()).is_filled()
-            p_artist.set_markerfacecolor(
-                settings.marker_fill_color if filled and settings.marker_fill_color else 'auto'
-            )
-            if not styled:
-                del p_artist._mlpro_marker_baseline
-
-
-# --------------------------------------------------------------------------------------------------
-    def _style_3d_markers(self) -> None:
-        """
         Apply semantic marker colors and optional age weights to the existing scatter.
+
+        Parameters
+        ----------
+        p_artist : PathCollection
+            Persistent native 2D or 3D scatter artist.
         """
 
-        # 1. Resolve the default plus marker and native line marker dimensions.
+        # 1. Reuse unchanged style while coordinate data is advancing.
+        from matplotlib.colors import to_rgba
+
+        settings = self._plot_settings
+        color = self._stream_marker_color()
+        if not isinstance(color, str):
+            color = to_rgba(color)
+        style = (
+            color,
+            *(getattr(settings, name) for name in settings._optional_styles[1:]),
+            (len(self._plot_inst_ids), settings.fading_min_alpha, settings.fading_curve)
+            if settings.temporal_fading else None,
+        )
+        if style == getattr(p_artist, '_mlpro_scatter_style', None):
+            return
+
         import numpy as np
         from matplotlib import rcParams
-        from matplotlib.colors import to_rgba
         from matplotlib.markers import MarkerStyle
 
-        settings = self._plot_settings
-        scatter = self._plot_3d_plot
         marker = MarkerStyle(settings.marker_shape or '+')
-        scatter.set_paths([marker.get_path().transformed(marker.get_transform())])
-        scatter.set_sizes([(settings.marker_size or 4) ** 2])
+        p_artist.set_paths([marker.get_path().transformed(marker.get_transform())])
+        p_artist.set_sizes([(settings.marker_size or 4) ** 2])
         width = settings.marker_edge_width
-        scatter.set_linewidths([rcParams['lines.markeredgewidth'] if width is None else width])
-        color = self._stream_marker_color()
+        p_artist.set_linewidths([rcParams['lines.markeredgewidth'] if width is None else width])
         opacity = settings.marker_alpha
         edge = to_rgba(settings.marker_edge_color or color, alpha=opacity)
         face = to_rgba(settings.marker_fill_color or color, alpha=opacity)
@@ -1705,8 +1714,9 @@ class StreamTask(Task):
                 return rgba
 
             edge, face = faded(edge), faded(face)
-        scatter.set_facecolors(face if marker.is_filled() else edge)
-        scatter.set_edgecolors(edge if marker.is_filled() else 'face')
+        p_artist.set_facecolors(face if marker.is_filled() else edge)
+        p_artist.set_edgecolors(edge if marker.is_filled() else 'face')
+        p_artist._mlpro_scatter_style = style
 
 
 # --------------------------------------------------------------------------------------------------
@@ -1848,35 +1858,20 @@ class StreamTask(Task):
                 self._plot_2d_xdata = self._plot_2d_xdata[num_del:]
                 self._plot_2d_ydata = self._plot_2d_ydata[num_del:]
 
-        # 5 Plot current data
+        # 5. Update coordinates and style on the existing scatter.
         if self._plot_2d_plot is None:
-            # 5.1 First plot
             inst_ref = next(iter(p_instances.values()))[1]
             feature_dim = inst_ref.get_feature_data().get_related_set().get_dims()
             p_settings.axes.set_xlabel(feature_dim[0].get_name_short())
             p_settings.axes.set_ylabel(feature_dim[1].get_name_short())
+            self._plot_2d_plot = p_settings.axes.scatter([], [], zorder=2)
+        import numpy as np
 
-            (self._plot_2d_plot,) = p_settings.axes.plot(
-                self._plot_2d_xdata,
-                self._plot_2d_ydata,
-                marker='+',
-                color=self._stream_marker_color(),
-                linestyle='',
-                markersize=3,
-            )
-
-        else:
-            # 5.2 Update of existing plot object
-            self._plot_2d_plot.set_xdata(self._plot_2d_xdata)
-            self._plot_2d_plot.set_ydata(self._plot_2d_ydata)
-
-        color = self._stream_marker_color()
-        if self._plot_2d_plot.get_color() != color:
-            self._plot_2d_plot.set_color(color)
+        self._plot_2d_plot.set_offsets(np.column_stack((self._plot_2d_xdata, self._plot_2d_ydata)))
         self._style_stream_markers(p_artist=self._plot_2d_plot)
 
         # 6 Update of ax limits
-        if self._update_ax_limits:
+        if self._update_ax_limits and self._plot_inst_ids:
             if self._recalc_ax_limits:
                 self._plot_2d_xmin = min(self._plot_2d_xdata)
                 self._plot_2d_xmax = max(self._plot_2d_xdata)
@@ -2044,7 +2039,7 @@ class StreamTask(Task):
 
         self._plot_3d_plot.set_offsets(np.column_stack((self._plot_3d_xdata, self._plot_3d_ydata)))
         self._plot_3d_plot.set_3d_properties(self._plot_3d_zdata, 'z')
-        self._style_3d_markers()
+        self._style_stream_markers(p_artist=self._plot_3d_plot)
 
         # 6. Keep the current limits when all observations have been removed.
         if self._update_ax_limits and self._plot_inst_ids:
@@ -2097,15 +2092,17 @@ class StreamTask(Task):
             # 2.1 Add plot for each feature
             feature_space = inst_ref.get_feature_data().get_related_set()
             self._plot_nd_plots = []
+            self._plot_nd_feature_indices = []
             self._plot_y_min = None
             self._plot_y_max = None
 
-            for feature in feature_space.get_dims():
-                if feature.get_base_set() in [
+            for index, feature in enumerate(feature_space.get_dims()):
+                if feature.get_base_set() in (
                     Dimension.C_BASE_SET_R,
                     Dimension.C_BASE_SET_N,
                     Dimension.C_BASE_SET_Z,
-                ]:
+                ):
+                    self._plot_nd_feature_indices.append(index)
                     feature_ydata = []
                     (feature_plot,) = p_settings.axes.plot(
                         [], [], lw=1, label=feature.get_name_short()
@@ -2121,16 +2118,15 @@ class StreamTask(Task):
         for inst_id, (inst_type, inst) in sorted(p_instances.items()):
             if inst_type == InstTypeNew:
                 self._plot_inst_ids.append(inst_id)
-                # Handling if the tstamps are timedeltas
-                try:
-                    self._plot_nd_xdata.append(inst.tstamp.total_seconds())
-                except:
-                    self._plot_nd_xdata.append(inst.tstamp)
+                timestamp = inst.tstamp
+                if isinstance(timestamp, timedelta):
+                    timestamp = timestamp.total_seconds()
+                self._plot_nd_xdata.append(timestamp)
 
                 feature_data = inst.get_feature_data().get_values()
 
-                for i, fplot in enumerate(self._plot_nd_plots):
-                    feature_value = feature_data[i]
+                for index, fplot in zip(self._plot_nd_feature_indices, self._plot_nd_plots):
+                    feature_value = feature_data[index]
                     fplot[0].append(feature_value)
 
                     if self._plot_y_min is None:
@@ -2145,55 +2141,47 @@ class StreamTask(Task):
                         self._update_ax_limits = True
 
             else:
-                if inst_id == self._plot_inst_ids[0]:
-                    self._plot_inst_ids = self._plot_inst_ids[1:]
-                    self._plot_nd_xdata = self._plot_nd_xdata[1:]
-                    for fplot in self._plot_nd_plots:
-                        fplot[0] = fplot[0][1:]
-                else:
-                    idx = self._plot_inst_ids.index(inst_id)
-                    del self._plot_inst_ids[idx]
-                    del self._plot_nd_xdata[idx]
-                    for fplot in self._plot_nd_plots:
-                        del fplot[0][idx]
+                index = self._plot_inst_ids.index(inst_id)
+                del self._plot_inst_ids[index]
+                del self._plot_nd_xdata[index]
+                for history, _ in self._plot_nd_plots:
+                    history.pop(index)
+                self._update_ax_limits = self._recalc_ax_limits = True
 
-                self._update_ax_limits = True
-                self._recalc_ax_limits = True
-
-        # 4 If buffer size is limited, remove obsolete data
+        # 4. Trim histories in place. Rescan bounds only when a removed value held an extreme.
         if p_settings.data_horizon > 0:
-            num_del = max(0, len(self._plot_nd_xdata) - p_settings.data_horizon)
+            num_del = len(self._plot_nd_xdata) - p_settings.data_horizon
             if num_del > 0:
-                self._plot_inst_ids = self._plot_inst_ids[num_del:]
-                self._plot_nd_xdata = self._plot_nd_xdata[num_del:]
-                for fplot in self._plot_nd_plots:
-                    fplot[0] = fplot[0][num_del:]
+                del self._plot_inst_ids[:num_del]
+                del self._plot_nd_xdata[:num_del]
+                minimum, maximum = self._plot_y_min, self._plot_y_max
+                for history, _ in self._plot_nd_plots:
+                    if not self._recalc_ax_limits:
+                        self._recalc_ax_limits = any(
+                            value == minimum or value == maximum for value in history[:num_del]
+                        )
+                    del history[:num_del]
+                self._update_ax_limits |= self._recalc_ax_limits
 
-                self._update_ax_limits = True
-                self._recalc_ax_limits = True
-
-        # 5 Set new plot data of all feature plots
-        for fplot in self._plot_nd_plots:
-            fplot[1].set_data(self._plot_nd_xdata, fplot[0])
+        # 5. Submit the same timestamp history and the matching values to each native line.
+        for history, artist in self._plot_nd_plots:
+            artist.set_data(self._plot_nd_xdata, history)
 
         # 6 Update axes limits
         self._apply_nd_horizon()
 
         if self._update_ax_limits:
             if self._recalc_ax_limits:
-                self._plot_y_min = None
-                self._plot_y_max = None
-                for fplot in self._plot_nd_plots:
-                    try:
-                        self._plot_y_min = min(self._plot_y_min, min(fplot[0]))
-                        self._plot_y_max = max(self._plot_y_max, max(fplot[0]))
-                    except:
-                        self._plot_y_min = min(fplot[0])
-                        self._plot_y_max = max(fplot[0])
-
+                low = high = None
+                for history, _ in self._plot_nd_plots:
+                    if history:
+                        feature_min, feature_max = min(history), max(history)
+                        low = feature_min if low is None else min(low, feature_min)
+                        high = feature_max if high is None else max(high, feature_max)
+                self._plot_y_min, self._plot_y_max = low, high
                 self._recalc_ax_limits = False
 
-            if self._plot_y_min < self._plot_y_max:
+            if self._plot_y_min is not None and self._plot_y_min < self._plot_y_max:
                 p_settings.axes.set_ylim(self._plot_y_min, self._plot_y_max)
 
             self._update_ax_limits = False
@@ -2433,6 +2421,7 @@ class StreamWorkflow(StreamTask, Workflow):
         self._step_remaining = 0
         self._step_generation = 0
         self._end_requested = False
+        self._dispatch_active = False
         self._inspecting = False
         self._ips_last_start = None
         self._ips_last_count = 0
@@ -2483,9 +2472,11 @@ class StreamWorkflow(StreamTask, Workflow):
                 while not (self._playing or self._step_remaining or self._end_requested):
                     self._controls.wait()
                 if self._end_requested:
+                    self._finish_plot_recordings()
                     return
 
             if not self._pace_instances(p_count=len(p_instances) if p_instances is not None else 1):
+                self._finish_plot_recordings()
                 return
 
             if interactive:
@@ -2494,7 +2485,23 @@ class StreamWorkflow(StreamTask, Workflow):
         if interactive:
             event_services = self._figure._mlpro_event_services
 
-        # 2. Dispatch through the existing graph using the whole packet.
+        # 2. Capture the ordinary input count before dispatch can mutate the packet.
+        figure = getattr(self, '_figure', None)
+        session = getattr(figure, '_mlpro_qt_session', None) if visual_sync else None
+        count = 0
+        if session is not None and figure._mlpro_host is self and not control:
+            packet = p_instances
+            if packet is None:
+                try:
+                    packet = self.get_so().get_instances(p_task_ids=['wf'])
+                except KeyError:
+                    packet = {}
+            count = sum(
+                kind == InstTypeNew and not isinstance(instance, InstanceControl)
+                for kind, instance in packet.values()
+            )
+
+        # 3. Dispatch through the existing graph using the whole packet.
         if p_instances is not None:
             try:
                 self.get_so().reset(p_instances=p_instances)
@@ -2503,19 +2510,29 @@ class StreamWorkflow(StreamTask, Workflow):
                     'Stream workflows need a StreamShared object'
                 ) from exception
 
-        Workflow.run(self, p_range=p_range, p_wait=p_wait)
+        self._dispatch_active = visual_sync
+        try:
+            Workflow.run(self, p_range=p_range, p_wait=p_wait)
+            if count:
+                session.instances += count
+                session.update_status()
 
-        # 3. Event-driven helpers receive no packets through the workflow graph.
-        eos = self._visualize and control and isinstance(first[1], InstanceEOS)
-        if eos:
-            for helper in self._helpers:
-                helper._draw_pending_plot()
+            # 4. Event-driven helpers receive no packets through the workflow graph.
+            eos = self._visualize and control and isinstance(first[1], InstanceEOS)
+            if eos:
+                for helper in self._helpers:
+                    helper._draw_pending_plot()
+        finally:
+            self._dispatch_active = False
 
+        # 5. Service any outstanding events before finalizing and entering inspection.
+        if interactive and self._figure._mlpro_event_services == event_services:
+            self._service_plot_events()
+        if visual_sync and (eos or self._end_requested):
+            self._finish_plot_recordings()
 
-        # 4. Charge completed steps and let EOS enter inspection directly.
+        # 6. Charge completed steps and let EOS enter inspection directly.
         if interactive:
-            if self._figure._mlpro_event_services == event_services:
-                self._service_plot_events()
             if eos:
                 self._controls.exhausted = True
                 self._sync_controls()
@@ -2530,6 +2547,23 @@ class StreamWorkflow(StreamTask, Workflow):
                 self._step_remaining -= 1
                 if not self._step_remaining:
                     self._sync_controls()
+
+
+# --------------------------------------------------------------------------------------------------
+    def _finish_plot_recordings(self) -> None:
+        """
+        Finish each workflow recording after its final pending refresh.
+        """
+
+        # 1. Visit each figure once, including separate tasks and event-driven helpers.
+        figures = {getattr(plot, '_figure', None) for plot in (
+            self, *self.get_tasks(), *self._helpers
+        )}
+        for figure in figures:
+            session = getattr(figure, '_mlpro_qt_session', None)
+            if session is not None and session.writer is not None:
+                figure._mlpro_host._draw_pending_plot(p_service_events=False)
+                session.stop()
 
 
 # --------------------------------------------------------------------------------------------------
@@ -2695,6 +2729,8 @@ class StreamWorkflow(StreamTask, Workflow):
             self._end_requested = True
             self._sync_controls()
             self._controls.wake()
+            if not self._dispatch_active:
+                self._finish_plot_recordings()
 
 
 # --------------------------------------------------------------------------------------------------

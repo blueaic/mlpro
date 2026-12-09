@@ -83,6 +83,7 @@
 # -- 2026-12-08  3.8.0     DA       Persist plot settings and reconcile live bindings
 # --                                - Measure draw starts and flush pending figures at exhaustion
 # -- 2026-12-09  3.9.0     DA       Refactoring class Plottable
+# --                                - Bind Qt recording preferences and refresh accounting
 # --                                - inactive visualization redirects all api methods to _disabled()
 # --                                - checks for active visualization removed from numerous methods
 # --                                - Persist canvas, plane, depth and marker settings
@@ -230,7 +231,7 @@ class PlotSettings(KWArgs):
     p_3d_depthshade_minalpha : float or None, optional
         Native opacity floor from zero to one where the artist's baseline can be restored.
     p_temporal_fading : bool, optional
-        Fade retained 3D stream observations by visible age. Defaults to False.
+        Fade retained 2D and 3D stream observations by visible age. Defaults to False.
     p_fading_min_alpha : float, optional
         Opacity multiplier for the oldest observation. Defaults to 0.1.
     p_fading_curve : {'linear', 'exponential'}, optional
@@ -243,6 +244,13 @@ class PlotSettings(KWArgs):
         Marker opacity from zero to one. None uses the native style.
     p_marker_edge_color, p_marker_fill_color : color or None, optional
         Native edge and fill colors. None uses the semantic color.
+    p_show_statusbar : bool, optional
+        Show instance count, completed refresh count and average refresh rate in Qt. Default True.
+    p_video_format, p_video_aspect_ratio : str, optional
+        Native recording format and canvas aspect ratio. Defaults are 'MP4' and 'Free'.
+    p_video_dpi, p_video_fps, p_video_crf : int, optional
+        Recording resolution, nominal playback rate and MP4 compression quality.
+        Defaults are 150 DPI, 25 frames per second and CRF 18.
     p_show_controls, p_start_paused, p_wait_at_end : bool, optional
         Show eligible stream controls, start paused, and wait at exhaustion. All default to True.
     p_step_size : int, optional
@@ -303,8 +311,18 @@ class PlotSettings(KWArgs):
         'marker_fill_color',
     )
 
+    _video_choices = {
+        'video_format': ('MP4', 'GIF'),
+        'video_aspect_ratio': ('Free', '4:3', '16:9', '1:1'),
+        'video_dpi': (72, 100, 150, 200, 300),
+        'video_fps': (15, 25, 30, 60),
+        'video_crf': (12, 18, 23, 28),
+    }
+
     _editable_options = (
         *_style_options,
+        *_video_choices,
+        'show_statusbar',
         'view_3d_image_planes',
         'dark_mode',
         'show_axes',
@@ -386,6 +404,12 @@ class PlotSettings(KWArgs):
         p_marker_edge_color: object = None,
         p_marker_edge_width: float | None = None,
         p_marker_fill_color: object = None,
+        p_show_statusbar: bool = True,
+        p_video_format: str = 'MP4',
+        p_video_aspect_ratio: str = 'Free',
+        p_video_dpi: int = 150,
+        p_video_fps: int = 25,
+        p_video_crf: int = 18,
         **p_kwargs,
     ):
 
@@ -406,6 +430,12 @@ class PlotSettings(KWArgs):
 
         # Validate settings through the same rules used by the live editor.
         for name, value in (
+            ('show_statusbar', p_show_statusbar),
+            ('video_format', p_video_format),
+            ('video_aspect_ratio', p_video_aspect_ratio),
+            ('video_dpi', p_video_dpi),
+            ('video_fps', p_video_fps),
+            ('video_crf', p_video_crf),
             ('step_rate', p_step_rate),
             ('force_fg', p_force_fg),
             ('max_fps', p_max_fps),
@@ -506,6 +536,14 @@ class PlotSettings(KWArgs):
         """
 
         # 1. Normalize the supported types and ranges.
+        if p_name in self._video_choices:
+            if (
+                p_value not in self._video_choices[p_name]
+                or type(p_value) is not type(self._video_choices[p_name][0])
+            ):
+                raise ParamError(f'Invalid value for {p_name}: {p_value!r}')
+            return p_value
+
         match p_name:
             case 'step_rate' | 'step_size' | 'plot_horizon':
                 valid = isinstance(p_value, Integral) and not isinstance(p_value, bool)
@@ -531,6 +569,7 @@ class PlotSettings(KWArgs):
                 | 'show_axes'
                 | 'show_grids'
                 | 'show_legend'
+                | 'show_statusbar'
                 | 'force_fg'
                 | 'view_3d_auto_rotate'
                 | 'show_controls'
@@ -852,6 +891,12 @@ class PlotSettings(KWArgs):
             p_max_fps=self.max_fps,
             p_max_instances_per_sec=self.max_instances_per_sec,
             p_show_legend=self.show_legend,
+            p_show_statusbar=self.show_statusbar,
+            p_video_format=self.video_format,
+            p_video_aspect_ratio=self.video_aspect_ratio,
+            p_video_dpi=self.video_dpi,
+            p_video_fps=self.video_fps,
+            p_video_crf=self.video_crf,
             p_dark_mode=self.dark_mode,
             p_show_axes=self.show_axes,
             p_show_grids=self.show_grids,
@@ -903,15 +948,10 @@ class PlotSettings(KWArgs):
 # --------------------------------------------------------------------------------------------------
 class Plottable:
     """
-    Property class that inherits the ability to be plottable. The class is prepared for plotting
-    with
-    MatPlotLib but not restricted to it. Three different views are supported:
+    Provide synchronous 2D, 3D and multidimensional visualization.
 
-    2D: 2-dimensional plot
-    3D: 3-dimensional plot
-    ND: Multidimensional plot
-
-    See class Plotsettings for further detais.
+    The Qt figure host owns recording preferences and status metrics. A recording captures
+    completed plot refreshes of every binding on its figure through the native movie writer.
 
     Parameters
     ----------
@@ -1195,7 +1235,7 @@ class Plottable:
 
         # 5 In standalone mode: refresh figure
         if self._plot_own_figure:
-            self._figure.canvas.draw()
+            self._draw_figure(p_figure=self._figure)
             self._service_plot_events()
 
         # 6 Marker to ensure that initialization runs only once
@@ -1395,14 +1435,19 @@ class Plottable:
 
         # 2. Record the start of the automatic draw before rendering and servicing events.
         self._figure._mlpro_last_draw = monotonic()
-        self._figure.canvas.draw()
+        self._draw_figure(p_figure=self._figure)
         self._service_plot_events()
 
 
 # --------------------------------------------------------------------------------------------------
-    def _draw_pending_plot(self) -> None:
+    def _draw_pending_plot(self, p_service_events: bool = True) -> None:
         """
         Draw pending changes on this figure without advancing automatic refresh state.
+
+        Parameters
+        ----------
+        p_service_events : bool, optional
+            Service Qt callbacks after rendering. Disable while closing the window.
         """
 
         # 1. A live figure can have pending updates from any of its bindings.
@@ -1420,10 +1465,30 @@ class Plottable:
                 legend = axes.get_legend()
                 if legend is not None:
                     legend.set_visible(False)
-        figure.canvas.draw()
+        self._draw_figure(p_figure=figure)
         for settings, _ in figure._mlpro_plots.values():
             settings._refresh_required = False
-        self._service_plot_events()
+        if p_service_events:
+            self._service_plot_events()
+
+
+# --------------------------------------------------------------------------------------------------
+    @staticmethod
+    def _draw_figure(p_figure: Figure) -> None:
+        """
+        Render a requested on-screen refresh and account for it once.
+
+        Parameters
+        ----------
+        p_figure : Figure
+            Figure to render on its existing canvas.
+        """
+
+        # 1. Capture only after the native draw has completed.
+        p_figure.canvas.draw()
+        session = getattr(p_figure, '_mlpro_qt_session', None)
+        if session is not None:
+            session.complete_refresh()
 
 
 # --------------------------------------------------------------------------------------------------
@@ -1515,9 +1580,13 @@ class Plottable:
         if host is None:
             host = next(iter(bindings), None)
         settings = bindings[host][0] if host is not None else None
+        p_figure._mlpro_host = host
         if settings is not p_figure._mlpro_settings:
             p_figure._mlpro_settings = settings
             if settings is not None:
+                session = getattr(p_figure, '_mlpro_qt_session', None)
+                if session is not None:
+                    session.apply_settings(p_resize=True)
                 p_figure.set_facecolor('black' if settings.dark_mode else 'white')
                 if self._plot_backend.C_EDITABLE_SETTINGS:
                     self._plot_backend.set_foreground(
@@ -1792,6 +1861,9 @@ class Plottable:
 
         # 1. Update the shared configuration before touching figures.
         settings = self._plot_settings
+        session = getattr(self._figure, '_mlpro_qt_session', None)
+        if p_name in settings._video_choices and session is not None and session.writer is not None:
+            raise ParamError('Stop recording before changing video settings.')
         previous_planes = settings.view_3d_image_planes
         settings._set_option(p_name=p_name, p_value=p_value)
         settings._save_option(p_name=p_name)
@@ -1812,6 +1884,13 @@ class Plottable:
         # 2. Update the affected figure, axes and data artists on the GUI thread.
         for figure in figures:
             if figure._mlpro_settings is settings:
+                session = getattr(figure, '_mlpro_qt_session', None)
+                if session is not None and (p_name in settings._video_choices
+                                            or p_name == 'show_statusbar'):
+                    session.apply_settings(p_resize=p_name in ('video_aspect_ratio',
+                                                               'show_statusbar'))
+                    if p_name != 'video_aspect_ratio':
+                        continue
                 if p_name == 'dark_mode':
                     figure.set_facecolor('black' if settings.dark_mode else 'white')
                 elif 'background' in p_name or 'foreground' in p_name:
@@ -1836,7 +1915,10 @@ class Plottable:
                     plot._on_plot_option_changed(p_name=p_name)
 
             if p_name != 'force_fg':
-                figure.canvas.draw_idle()
+                if getattr(figure, '_mlpro_qt_session', None) is None:
+                    figure.canvas.draw_idle()
+                else:
+                    self._draw_figure(p_figure=figure)
 
 
 # --------------------------------------------------------------------------------------------------

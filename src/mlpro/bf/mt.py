@@ -55,10 +55,11 @@
 # -- 2026-12-07  2.10.0    DA       Honor explicit plot settings and allow control dispatch without
 # --                                - data plots
 # -- 2026-12-08  2.11.0    DA       Preserve plot call order and key task settings by workflow
+# -- 2026-12-09  2.12.0    DA       Account for the initial workflow figure refresh
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 2.11.0 (2026-12-08)
+Ver. 2.12.0 (2026-12-09)
 
 This module provides classes for multitasking with optional interprocess communication (IPC) based
 on shared objects. Multitasking in MLPro combines multrithreading and multiprocessing and simplifies
@@ -1101,7 +1102,7 @@ class Workflow(Task):
 
         # 3 Initial refresh of workflow window
         if self.get_visualization() and self._plot_own_figure:
-            self._figure.canvas.draw()
+            self._draw_figure(p_figure=self._figure)
             self._service_plot_events()
 
 

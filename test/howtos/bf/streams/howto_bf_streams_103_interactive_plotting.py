@@ -7,14 +7,18 @@
 # -- yyyy-mm-dd  Ver.      Auth.    Description
 # -- 2026-12-07  1.0.0     DA       Demonstrate interactive stream plots with Qt
 # -- 2026-12-08  1.1.0     DA       Demonstrate restored settings and native workflow actions
+# -- 2026-12-09  1.2.0     DA       Demonstrate figure recording and status metrics
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 1.1.0 (2026-12-08)
+Ver. 1.2.0 (2026-12-09)
 
 Explore a finite stream with a 3D master plot and a separate history window.
 
-Edit either window and restart to inspect its restored settings.
+Open Plot settings in either window to choose Video Recording preferences. Click Record,
+choose a destination, then Play or Step through the source. Stop saves that figure, and natural
+exhaustion finishes both figures after their final refresh. The status bar shows processed
+instances, actual refreshes and average FPS. Restart to inspect restored preferences.
 """
 
 # 3rd party imports
@@ -119,6 +123,7 @@ class PlotScenario(StreamScenario):
                 p_view_autoselect=False,
                 p_dark_mode=True,
                 p_3d_auto_rotate_azim=1.5,
+                p_video_fps=30,
                 p_force_fg=False,
             )
         )

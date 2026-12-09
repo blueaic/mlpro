@@ -12,15 +12,16 @@ Backends and figure ownership
 
 MLPro normally selects QtAgg when a Qt binding is available. PySide6 is the reference binding.
 TkAgg is available for plotting and window geometry, and can be selected explicitly with
-``MPLBACKEND=TkAgg``. The live settings dialog and interactive stream toolbar require QtAgg.
+``MPLBACKEND=TkAgg``. The live settings dialog, status bar, recording and interactive stream toolbar require QtAgg.
 
 Set ``p_visualize=True`` when constructing the objects that should have plots. Assign
 :class:`~mlpro.bf.plot.basics.PlotSettings` before initialization with
 :meth:`~mlpro.bf.plot.basics.Plottable.set_plot_settings`. A workflow creates its master figure
 and supplies default settings to its tasks. An explicit task configuration takes precedence.
 An embedded plot shares inherited settings with its host. A standalone task copies inherited
-settings so it can be edited independently. The figure host controls the background and refresh
-ceiling. The first live binding does so for an external figure. Each axes owner controls its
+settings so it can be edited independently. The figure host controls image layers, recording,
+status and the refresh ceiling. The first live binding does so for an external figure. Each Qt
+figure has one recording session, including plots that share its axes. Each axes owner controls its
 decorations, grid, camera and other axes-wide properties. When that owner detaches, the first
 surviving binding takes over. Explicit axes and other plots' artists stay in place.
 
@@ -36,7 +37,11 @@ When the step rate, dirty check or refresh ceiling suppresses a draw, Qt still p
 An eligible interactive workflow also services its master canvas after a packet if the canvas
 received no event service during dispatch. A skipped draw preserves pending changes.
 Available data, drawing cost and the update step rate determine the observed frequency. The
-ceiling introduces no timer or delay. An actual draw occurs before event service.
+ceiling introduces no timer or delay. An actual draw occurs before event service. While recording,
+each completed refresh contributes one frame, including a final pending draw and a successful
+live settings redraw. Event servicing, suppressed refreshes and export renders add no frames.
+Playback speed comes from the recording settings. Recording can slow interactive updates because
+high-resolution frames are rendered and submitted synchronously.
 
 Appearance and 3D camera
 ------------------------
@@ -134,7 +139,7 @@ existing styles. Under **Marker Style**, use Shape, Edge color and Fill color to
 marker preview or named color swatch. **Default** restores semantic styling. An existing valid
 custom color remains available as **Current**.
 
-With ``p_temporal_fading=True``, the newest displayed 3D stream observation has full marker
+With ``p_temporal_fading=True``, the newest displayed 2D or 3D stream observation has full marker
 opacity and the oldest uses the minimum opacity factor (default 0.1). The default linear curve
 and optional exponential curve interpolate over visible append order after removal and retention.
 A single observation has full marker opacity. The same native scatter stays in place when
@@ -153,14 +158,14 @@ show movement, evolving clusters and concept drift within the retained history.
 Live settings and stream workflow controls
 -------------------------------------------
 
-Select **Plot settings** (☰) at the right end of the Qt navigation toolbar, including in
-windows without workflow controls. If the figure has independent settings, use the target
+Select **Plot settings** (☰) near the right end of the Qt navigation toolbar, including in
+windows without workflow controls. Select the MLPro logo beside it to open the documentation. If the figure has independent settings, use the target
 selector to switch among configurations. The initial target follows the last axes you interacted
 with, or the figure host. Changes apply immediately to all plots sharing the selected settings.
-Appearance and Refresh and stream pacing start expanded. 3D Camera and Depth Shading, Background
-image, Foreground image, 3D Plane Images and 3D Data Points start collapsed when applicable.
-Expand **3D Data Points** to reach **Temporal Fading** and **Marker Style**, each independently
-collapsible. Eligible 2D and ND plots offer only marker styling. Hover over a label, field,
+Appearance and Refresh and stream pacing start expanded. 3D Camera and Depth Shading,
+3D Plane Images, Video Recording and the Data Points groups start collapsed when applicable. Expand
+**2D Data Points** or **3D Data Points** to reach **Temporal Fading** and **Marker Style**.
+**Background Image** and **Foreground Image** are the final groups and start collapsed. Hover over a label, field,
 group toggle or toolbar action for defaults, units, special values and practical guidance.
 Numerical ranges appear beside their labels.
 ``p_force_fg=True`` keeps a Qt window on top by default. Set it to false in the initial settings
@@ -169,10 +174,45 @@ For 3D plots, edit projection, focal length, box aspect, applicable depth shadin
 For ND plots, set the visible history over retained observations. The master also offers step
 size and the final-wait preference before exhaustion.
 
-.. figure:: images/qt-plot-settings.png
-   :alt: Native Qt plot showing a translucent interior image plane and the live settings editor.
+The **Show status bar** switch controls the native metrics below the canvas.
+**Instances** counts ordinary new entries successfully processed at the figure's input boundary
+and shows N/A for plots without a stream input. **Frames** counts completed on-screen refreshes.
+**FPS** is the average refresh rate since visualization started. Hiding the bar keeps its counters.
+Set ``p_show_statusbar=False`` to start with the bar hidden. Image and video exports contain the
+figure and its layers without the toolbar, status bar or window frame.
 
-   The Qt settings editor next to a 3D plot with an interior image plane.
+Open **Video Recording** in the figure host's settings to configure the output.
+
+- **Format** selects MP4 or animated GIF. MP4 requires an FFmpeg executable with the libx264 H.264
+  encoder. GIF uses Pillow.
+- **Aspect ratio** defaults to **Free**, which keeps the current drawable geometry. The fixed
+  choices 4:3, 16:9 and 1:1 resize the drawable width while keeping its height.
+- **Quality (DPI)** offers 72, 100, 150, 200 and 300 DPI. The default is 150 DPI. Output size shows
+  the resulting dimensions, aligned to even pixels for H.264.
+- **Playback FPS** offers 15, 25, 30 and 60, with 25 as the default. MP4 uses the exact selected
+  constant rate. GIF uses native delays quantized to 10 ms and can merge identical consecutive
+  frames. GIF playback can also depend on the viewer.
+- **Compression quality** applies to MP4 only. Maximum, High, Standard and Compact use CRF 12, 18,
+  23 and 28 respectively. High is the default. Files use the slow encoding preset and yuv420p.
+
+Select **Record** and choose a file in the save dialog. The window locks the frame geometry and
+recording options until **Stop**. Pause and Step continue to control stream processing.
+Exhaustion saves the file after the final eligible draw and before optional inspection.
+End and window closure finish recording at the plot's safe boundary. Saved preferences are
+restored with recording inactive. GIF buffers frames in memory and uses a limited palette.
+For long or high-resolution recordings, MP4 avoids the GIF frame buffer.
+
+.. code-block:: python
+
+   settings = PlotSettings(
+       p_view='3D', p_video_format='MP4', p_video_aspect_ratio='16:9',
+       p_video_dpi=150, p_video_fps=30, p_video_crf=18,
+   )
+
+.. figure:: images/qt-plot-settings.png
+   :alt: A Qt stream plot with recording controls, status metrics and video settings.
+
+   A 3D stream plot and its figure-level video settings.
 
 The geometry JSON at ``~/mlpro-plot-settings/<script>.json`` stores accepted Qt settings edits
 and toolbar step-size changes. A task or workflow's type and supplied name identify its record
