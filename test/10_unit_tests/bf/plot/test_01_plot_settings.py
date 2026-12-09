@@ -9,6 +9,7 @@
 # -- 2026-12-09  1.1.0     DA       Verify image reuse, plane limits, Qt settings and native hover
 # --                                - Simulate draw duration on a shared figure
 # --                                - Verify figure recording, status metrics and toolbar branding
+# --                                - Verify the dedicated toolbar, resolution choices and rolling FPS
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -607,10 +608,15 @@ def test_native_settings_button_and_groups(qt_plot, monkeypatch, report_summary)
     from matplotlib.backends.qt_compat import QtGui, QtWidgets
 
     canvas = qt_plot._figure.canvas
-    button = canvas.toolbar.findChild(QtWidgets.QToolButton, 'mlpro-plot-settings-button')
+    button = canvas._mlpro_toolbar.findChild(QtWidgets.QToolButton, 'mlpro-plot-settings-button')
     assert button.toolTip() == 'Plot settings'
-    actions = canvas.toolbar.actions()
-    assert canvas.toolbar.widgetForAction(actions[-2]) is button
+    toolbar = canvas._mlpro_toolbar
+    actions = [action for action in toolbar.actions() if not action.isSeparator()]
+    assert toolbar is not canvas.toolbar and not toolbar.isMovable() and not toolbar.isFloatable()
+    assert toolbar.geometry().top() == canvas.toolbar.geometry().top()
+    assert toolbar.widgetForAction(actions[-2]) is button
+    assert not button.icon().isNull() and button.iconSize().width() == 26
+    assert all(not action.objectName().startswith('mlpro-') for action in canvas.toolbar.actions())
     documentation = actions[-1]
     assert documentation.objectName() == 'mlpro-documentation-action'
     assert not documentation.icon().isNull()
@@ -632,7 +638,7 @@ def test_native_settings_button_and_groups(qt_plot, monkeypatch, report_summary)
     assert not groups['3D Plane Images'].isChecked()
     assert not groups['3D Camera and Depth Shading'].isChecked()
     assert not groups['Plane 6'].isChecked()
-    assert list(groups)[-2:] == ['Background Image', 'Foreground Image']
+    assert list(groups)[-3:] == ['Background Image', 'Foreground Image', 'Video Recording']
     assert not groups['Background Image'].isChecked()
     assert not groups['Foreground Image'].isChecked()
     assert dialog.findChild(QtWidgets.QScrollArea).widgetResizable()
@@ -745,7 +751,7 @@ def test_qt_hover_displays_native_tooltips(qt_plot, monkeypatch, tmp_path, repor
     from matplotlib.backends.qt_compat import QtCore, QtGui, QtWidgets
 
     canvas = qt_plot._figure.canvas
-    button = canvas.toolbar.findChild(QtWidgets.QToolButton, 'mlpro-plot-settings-button')
+    button = canvas._mlpro_toolbar.findChild(QtWidgets.QToolButton, 'mlpro-plot-settings-button')
 
     def hover(p_widget):
         QtWidgets.QToolTip.hideText()
@@ -854,13 +860,16 @@ def test_recording_options_and_refresh_accounting(qt_plot, monkeypatch, tmp_path
     canvas = figure.canvas
     session = figure._mlpro_qt_session
     settings = qt_plot.get_plot_settings()
-    monkeypatch.setattr(qtagg, 'monotonic', lambda: session.started + 2.0)
-    assert (settings.video_format, settings.video_aspect_ratio, settings.video_dpi,
-            settings.video_fps, settings.video_crf) == ('MP4', 'Free', 150, 25, 18)
+    clock = [100.0]
+    monkeypatch.setattr(qtagg, 'monotonic', lambda: clock[0])
+    session.set_refresh_active(p_active=False)
+    session.set_refresh_active(p_active=True)
+    assert (settings.video_format, settings.video_aspect_ratio, settings.video_height,
+            settings.video_fps, settings.video_crf) == ('MP4', 'Free', 1080, 25, 18)
     assert settings.show_statusbar
     assert session.labels[0].text() == 'Instances: N/A'
     for name, value in (
-        ('video_format', 'AVI'), ('video_aspect_ratio', '2:1'), ('video_dpi', 50),
+        ('video_format', 'AVI'), ('video_aspect_ratio', '2:1'), ('video_height', 50),
         ('video_fps', 24), ('video_crf', 50), ('show_statusbar', 1),
     ):
         with pytest.raises(ParamError):
@@ -871,7 +880,7 @@ def test_recording_options_and_refresh_accounting(qt_plot, monkeypatch, tmp_path
     assert canvas.width() == round(4 * height / 3)
     assert all(value % 2 == 0 for value in session._frame_size())
     qt_plot._edit_plot_option(p_name='video_format', p_value='GIF')
-    qt_plot._edit_plot_option(p_name='video_dpi', p_value=72)
+    qt_plot._edit_plot_option(p_name='video_height', p_value=480)
 
     # 2. Select a path and spy on native writer operations.
     operations = []
@@ -885,7 +894,8 @@ def test_recording_options_and_refresh_accounting(qt_plot, monkeypatch, tmp_path
 
     def grab(p_writer):
         assert p_writer.fig.canvas is not canvas
-        assert p_writer.dpi == 72
+        assert p_writer.frame_size == (640, 480)
+        clock[0] += 2
         operations.append('grab')
 
     def finish(p_writer):
@@ -918,7 +928,7 @@ def test_recording_options_and_refresh_accounting(qt_plot, monkeypatch, tmp_path
     qt_plot._edit_plot_option(p_name='show_grids', p_value=False)
     assert operations == ['setup', 'grab', 'grab']
     assert session.frames == old_frames + 2
-    assert session.labels[2].text() == f'FPS: {session.frames / 2:.1f}'
+    assert session.labels[2].text() == 'FPS: 0.5'
 
     qt_plot._edit_plot_option(p_name='show_statusbar', p_value=False)
     assert session.statusbar.isHidden()
@@ -931,8 +941,8 @@ def test_recording_options_and_refresh_accounting(qt_plot, monkeypatch, tmp_path
     restored = PlotSettings(p_view='3D')
     config, key = settings._plot_config
     restored._restore_options(p_config=config, p_key=key)
-    assert (restored.video_format, restored.video_aspect_ratio, restored.video_dpi) == (
-        'GIF', '4:3', 72
+    assert (restored.video_format, restored.video_aspect_ratio, restored.video_height) == (
+        'GIF', '4:3', 480
     )
     assert not restored.show_statusbar and session.writer is None
     report_summary('Qt recording lifecycle', 'GIF spy and deterministic clock',
@@ -974,7 +984,7 @@ def test_native_recording_output(
     monkeypatch.setattr(
         QtWidgets.QFileDialog, 'getSaveFileName', lambda *_: (str(output), '')
     )
-    for name, value in (('video_format', p_format), ('video_dpi', 72), ('video_fps', p_fps)):
+    for name, value in (('video_format', p_format), ('video_height', 480), ('video_fps', p_fps)):
         qt_plot._edit_plot_option(p_name=name, p_value=value)
     foreground = tmp_path / 'foreground.png'
     Image.new('RGB', (12, 12), (0, 255, 0)).save(foreground)
@@ -1110,3 +1120,76 @@ def test_qt_statusbar_without_toolbar(qt_plot, report_summary):
     finally:
         plot.remove_plot(p_refresh=False)
         plt.close(plot._figure)
+
+
+# --------------------------------------------------------------------------------------------------
+def test_recording_output_geometry(qt_plot, report_summary):
+    """
+    Resolve all supported resolutions for each ratio and migrate a legacy preference.
+    """
+
+    figure = qt_plot._figure
+    session = figure._mlpro_qt_session
+    settings = qt_plot.get_plot_settings()
+    heights = (480, 720, 1080, 1440, 2160, 4320)
+    for ratio, widths in (
+        ('16:9', (854, 1280, 1920, 2560, 3840, 7680)),
+        ('4:3', (640, 960, 1440, 1920, 2880, 5760)),
+        ('1:1', heights),
+        ('Free', None),
+    ):
+        qt_plot._edit_plot_option(p_name='video_aspect_ratio', p_value=ratio)
+        for index, height in enumerate(heights):
+            qt_plot._edit_plot_option(p_name='video_height', p_value=height)
+            width, output_height = session._frame_size()
+            assert output_height == height
+            if widths is not None:
+                assert width == widths[index]
+            else:
+                drawable_ratio = figure.canvas.width() / figure.canvas.height()
+                assert abs(width - height * drawable_ratio) <= 1
+
+    qt_plot._edit_plot_option(p_name='video_aspect_ratio', p_value='16:9')
+    session.window.resize(session.window.width() + 40, session.window.height() + 25)
+    assert session._frame_size() == (7680, 4320)
+    config, key = settings._plot_config
+    config.set(p_key=key, p_values={'plot_settings': {'video_dpi': 200, 'video_format': 'GIF'}})
+    restored = PlotSettings(p_view='3D', p_video_height=720)
+    restored._restore_options(p_config=config, p_key=key)
+    assert restored.video_height == 1080 and restored.video_format == 'GIF'
+    report_summary('Recording dimensions', 'Six heights and four framing modes',
+                   'Verified resize independence, exact 8K output and legacy settings')
+
+
+# --------------------------------------------------------------------------------------------------
+def test_rolling_refresh_window(qt_plot, monkeypatch, report_summary):
+    """
+    Use the last 25 active intervals and exclude paused time from refresh timing.
+    """
+
+    from mlpro.bf.plot.backends import qtagg
+
+    session = qt_plot._figure._mlpro_qt_session
+    clock = [100.0]
+    monkeypatch.setattr(qtagg, 'monotonic', lambda: clock[0])
+    session.set_refresh_active(p_active=False)
+    session.set_refresh_active(p_active=True)
+    session.complete_refresh()
+    assert not session._refresh_intervals
+    for interval in range(1, 28):
+        clock[0] += interval
+        session.complete_refresh()
+    assert list(session._refresh_intervals) == list(range(3, 28))
+    assert session._refresh_fps == pytest.approx(25 / sum(range(3, 28)))
+    session.set_refresh_active(p_active=False)
+    frozen = session.labels[2].text()
+    clock[0] += 1000
+    session.complete_refresh()
+    assert session.labels[2].text() == frozen
+    session.set_refresh_active(p_active=True)
+    session.complete_refresh()
+    clock[0] += 0.25
+    session.complete_refresh()
+    assert session.labels[2].text() == 'FPS: 4.0'
+    report_summary('Rolling FPS', '27 active intervals and a 1000-second pause',
+                   'Verified window rollover, pause freeze and fresh resume baseline')

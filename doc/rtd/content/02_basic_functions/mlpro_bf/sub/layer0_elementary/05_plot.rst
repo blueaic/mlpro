@@ -12,7 +12,9 @@ Backends and figure ownership
 
 MLPro normally selects QtAgg when a Qt binding is available. PySide6 is the reference binding.
 TkAgg is available for plotting and window geometry, and can be selected explicitly with
-``MPLBACKEND=TkAgg``. The live settings dialog, status bar, recording and interactive stream toolbar require QtAgg.
+``MPLBACKEND=TkAgg``. The live settings dialog, status bar and recording require QtAgg. The fixed MLPro toolbar
+sits to the right of Matplotlib's navigation toolbar. Its controls appear in the order
+Control, Record, Menu and Logo. Stream controls appear when a workflow supports them.
 
 Set ``p_visualize=True`` when constructing the objects that should have plots. Assign
 :class:`~mlpro.bf.plot.basics.PlotSettings` before initialization with
@@ -158,14 +160,15 @@ show movement, evolving clusters and concept drift within the retained history.
 Live settings and stream workflow controls
 -------------------------------------------
 
-Select **Plot settings** (☰) near the right end of the Qt navigation toolbar, including in
-windows without workflow controls. Select the MLPro logo beside it to open the documentation. If the figure has independent settings, use the target
-selector to switch among configurations. The initial target follows the last axes you interacted
+Select **Plot settings** on the MLPro toolbar, including in windows without workflow controls.
+Select the MLPro logo beside it to open the documentation. If the figure has independent
+settings, use the target selector to switch among configurations. The initial target follows the last axes you interacted
 with, or the figure host. Changes apply immediately to all plots sharing the selected settings.
 Appearance and Refresh and stream pacing start expanded. 3D Camera and Depth Shading,
 3D Plane Images, Video Recording and the Data Points groups start collapsed when applicable. Expand
 **2D Data Points** or **3D Data Points** to reach **Temporal Fading** and **Marker Style**.
-**Background Image** and **Foreground Image** are the final groups and start collapsed. Hover over a label, field,
+**Background Image**, **Foreground Image** and **Video Recording** appear last, in that order.
+All three start collapsed. Hover over a label, field,
 group toggle or toolbar action for defaults, units, special values and practical guidance.
 Numerical ranges appear beside their labels.
 ``p_force_fg=True`` keeps a Qt window on top by default. Set it to false in the initial settings
@@ -177,7 +180,10 @@ size and the final-wait preference before exhaustion.
 The **Show status bar** switch controls the native metrics below the canvas.
 **Instances** counts ordinary new entries successfully processed at the figure's input boundary
 and shows N/A for plots without a stream input. **Frames** counts completed on-screen refreshes.
-**FPS** is the average refresh rate since visualization started. Hiding the bar keeps its counters.
+**FPS** is the number of measured intervals divided by their elapsed time over the most recent
+25 completed refresh intervals. The first completion establishes the baseline. Synchronous
+recording time contributes to the interval. Pause freezes the value, and resuming starts a new
+window. Step measures only its admitted work. Hiding the bar preserves counts and sampling.
 Set ``p_show_statusbar=False`` to start with the bar hidden. Image and video exports contain the
 figure and its layers without the toolbar, status bar or window frame.
 
@@ -187,8 +193,12 @@ Open **Video Recording** in the figure host's settings to configure the output.
   encoder. GIF uses Pillow.
 - **Aspect ratio** defaults to **Free**, which keeps the current drawable geometry. The fixed
   choices 4:3, 16:9 and 1:1 resize the drawable width while keeping its height.
-- **Quality (DPI)** offers 72, 100, 150, 200 and 300 DPI. The default is 150 DPI. Output size shows
-  the resulting dimensions, aligned to even pixels for H.264.
+- **Resolution** offers 480p, 720p, 1080p (default), 1440p, 2160p and 4320p. At 16:9 the
+  range extends from 854 × 480 to 7680 × 4320 (8K UHD), including 3840 × 2160 (4K UHD).
+  Fixed ratios determine the output width independently of window size. Free uses the
+  drawable canvas ratio and aligns the width for the encoder. The selected height stays
+  the same when the ratio changes. Output size shows the effective dimensions. Older
+  DPI-only preferences start at 1080p.
 - **Playback FPS** offers 15, 25, 30 and 60, with 25 as the default. MP4 uses the exact selected
   constant rate. GIF uses native delays quantized to 10 ms and can merge identical consecutive
   frames. GIF playback can also depend on the viewer.
@@ -206,7 +216,7 @@ For long or high-resolution recordings, MP4 avoids the GIF frame buffer.
 
    settings = PlotSettings(
        p_view='3D', p_video_format='MP4', p_video_aspect_ratio='16:9',
-       p_video_dpi=150, p_video_fps=30, p_video_crf=18,
+       p_video_height=1080, p_video_fps=30, p_video_crf=18,
    )
 
 .. figure:: images/qt-plot-settings.png

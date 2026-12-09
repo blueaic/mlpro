@@ -108,6 +108,7 @@
 # --                                - Redraw pending plots at natural exhaustion
 # --                                - Count stream input and finalize recordings at safe boundaries
 # --                                - Trim ND histories in place and avoid redundant limit scans
+# --                                - Scope rolling FPS to active workflow playback and stepping
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -2674,6 +2675,13 @@ class StreamWorkflow(StreamTask, Workflow):
             p_running=self._playing or self._step_remaining > 0,
             p_ended=self._end_requested,
         )
+        figures = {getattr(plot, '_figure', None) for plot in (
+            self, *self.get_tasks(), *self._helpers
+        )}
+        for figure in figures:
+            session = getattr(figure, '_mlpro_qt_session', None)
+            if session is not None:
+                session.set_refresh_active(p_active=self._controls.running)
 
 
 # --------------------------------------------------------------------------------------------------

@@ -10,6 +10,7 @@
 # --                                - Verify final redraw of tasks, master and helpers
 # -- 2026-12-09  1.2.0     DA       Verify 2D and 3D fading and native marker choices
 # --                                - Verify ND histories and workflow recording boundaries
+# --                                - Verify the rolling refresh window during admitted steps
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -115,7 +116,7 @@ def test_toolbar_settings_and_final_inspection(
     def button(p_label):
         return next(
             action
-            for action in master.canvas.toolbar.actions()
+            for action in master.canvas._mlpro_toolbar.actions()
             if action.text().replace('&', '') == p_label
         )
 
@@ -252,7 +253,7 @@ def test_ineligible_controls_do_not_wait(qt_demo, p_mode, monkeypatch, report_su
     if p_mode == 'hidden':
         workflow.get_plot_settings().show_controls = False
     elif p_mode == 'toolbar-free':
-        workflow._figure.canvas.toolbar.hide()
+        workflow._figure.canvas._mlpro_toolbar.hide()
     else:
         from mlpro.bf.mt import Range
 
@@ -992,11 +993,14 @@ def test_recording_at_workflow_boundaries(qt_demo, monkeypatch, tmp_path, report
         session.record_action.trigger()
 
     assert workflow._prepare_controls()
+    assert not master_session._refresh_active and not history_session._refresh_active
     workflow.step()
+    assert master_session._refresh_active and history_session._refresh_active
     samples = [next(qt_demo._iterator) for _ in range(3)]
     workflow.run(p_instances={item.id: ('+', item) for item in samples})
     assert master_session.instances == history_session.instances == 3
     assert workflow._step_remaining == 0
+    assert not master_session._refresh_active and not history_session._refresh_active
     assert [operation for _, operation in events] == ['setup', 'setup']
 
     # 2. Flush pending frames at exhaustion or End before releasing the writers.

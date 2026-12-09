@@ -13,6 +13,7 @@
 # -- 2026-12-09  0.6.0     DA       Add toolbar access and grouped live plot settings
 # --                                - Add visual markers, contextual help and resolution feedback
 # --                                - Add figure recording, status metrics and documentation link
+# --                                - Use a dedicated toolbar, pixel heights and rolling refresh rate
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -23,6 +24,7 @@ This module provides an integration for Matplotlib backend 'qtagg'.
 """
 
 # Python imports
+from collections import deque
 from collections.abc import Callable
 from importlib.resources import as_file, files
 from pathlib import Path
@@ -170,7 +172,7 @@ class PlotBackendqtagg(PlotBackend):
         p_end: Callable[[], None],
     ) -> '_StreamControls | None':
         """
-        Extend the existing Qt navigation toolbar with workflow actions.
+        Add workflow actions to the dedicated MLPro toolbar.
 
         Parameters
         ----------
@@ -190,7 +192,7 @@ class PlotBackendqtagg(PlotBackend):
         """
 
         # 1. Leave toolbar-free figures independent of the interactive gate.
-        toolbar = getattr(p_figure.canvas, 'toolbar', None)
+        toolbar = p_figure.canvas._mlpro_toolbar
         if not isinstance(toolbar, QtWidgets.QToolBar) or not toolbar.isVisible():
             return None
 
@@ -224,9 +226,7 @@ class PlotBackendqtagg(PlotBackend):
         selector.lineEdit().editingFinished.connect(update_step_size)
         controls.selector = selector
         controls.selector_action = toolbar.insertWidget(controls.end, selector)
-        for action in getattr(p_figure.canvas, '_mlpro_settings_actions', ()):
-            toolbar.removeAction(action)
-            toolbar.addAction(action)
+
         return controls
 
 
@@ -248,7 +248,7 @@ class PlotBackendqtagg(PlotBackend):
             action.triggered.disconnect()
         controls.selector.activated.disconnect()
         controls.selector.lineEdit().editingFinished.disconnect()
-        toolbar = p_figure.canvas.toolbar
+        toolbar = p_figure.canvas._mlpro_toolbar
         for action in (
             controls.separator,
             controls.toggle,
@@ -263,7 +263,7 @@ class PlotBackendqtagg(PlotBackend):
 # --------------------------------------------------------------------------------------------------
     def add_settings_menu(self, p_figure: Figure, p_plots: dict) -> None:
         """
-        Attach the settings button and documentation action to the navigation toolbar.
+        Attach a fixed MLPro toolbar beside the native navigation toolbar.
         """
 
         # 1. Track the last interacted axes and keep the settings affordance rightmost.
@@ -273,27 +273,65 @@ class PlotBackendqtagg(PlotBackend):
             return
         session = _QtFigureSession(p_figure=p_figure)
         p_figure._mlpro_qt_session = session
-        toolbar = getattr(canvas, 'toolbar', None)
-        if not isinstance(toolbar, QtWidgets.QToolBar):
-            return
+        toolbar = QtWidgets.QToolBar('MLPro', window)
+        toolbar.setObjectName('mlpro-toolbar')
+        toolbar.setMovable(False)
+        toolbar.setFloatable(False)
+        toolbar.setAllowedAreas(QtCore.Qt.ToolBarArea.TopToolBarArea)
+        toolbar.setIconSize(QtCore.QSize(24, 24))
+        toolbar.setStyleSheet("""
+            QToolBar#mlpro-toolbar { background: transparent; border: 0; spacing: 0; }
+            QToolBar#mlpro-toolbar QToolButton {
+                background: #287AB8; color: white; border: 0; padding: 3px;
+            }
+            QToolBar#mlpro-toolbar QToolButton:hover { background: #1D5A88; }
+            QToolBar#mlpro-toolbar QToolButton:disabled { background: #55778F; color: #E8EEF3; }
+            QToolBar#mlpro-toolbar QComboBox,
+            QToolBar#mlpro-toolbar QComboBox QLineEdit {
+                background: #287AB8; color: white; border: 0;
+            }
+            QToolBar#mlpro-toolbar QComboBox:disabled { background: #55778F; color: #E8EEF3; }
+            QToolBar#mlpro-toolbar::separator {
+                background: #287AB8; border-right: 1px solid #D0E3F1; width: 3px;
+            }
+            QToolBar#mlpro-toolbar QToolButton#mlpro-logo-button {
+                background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+                                            stop:0 #287AB8, stop:0.36 white);
+                padding: 0 4px;
+            }
+            QToolBar#mlpro-toolbar QToolButton#mlpro-logo-button:hover { background: #DCEEFF; }
+        """)
+        window.addToolBar(QtCore.Qt.ToolBarArea.TopToolBarArea, toolbar)
+        canvas._mlpro_toolbar = toolbar
         tooltip_attribute = QtCore.Qt.WidgetAttribute.WA_AlwaysShowToolTips
-        canvas._mlpro_tooltip_attribute = toolbar.window().testAttribute(tooltip_attribute)
-        toolbar.window().setAttribute(tooltip_attribute)
+        canvas._mlpro_tooltip_attribute = window.testAttribute(tooltip_attribute)
+        window.setAttribute(tooltip_attribute)
         spacer = QtWidgets.QWidget(toolbar)
         spacer.setSizePolicy(
             QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Preferred
         )
+        toolbar.addWidget(spacer)
+        toolbar.addAction(session.record_action)
+        toolbar.addSeparator()
+
         button = QtWidgets.QToolButton(toolbar)
-        button.setText('☰')
-        button.setFixedSize(button.sizeHint())
-        font = button.font()
-        font.setPointSizeF(font.pointSizeF() + 2)
-        font.setBold(True)
-        button.setFont(font)
+        menu_icon = QtGui.QPixmap(26, 26)
+        menu_icon.fill(QtCore.Qt.GlobalColor.transparent)
+        with QtGui.QPainter(menu_icon) as painter:
+            pen = QtGui.QPen(QtGui.QColor('white'), 1.5)
+            pen.setCapStyle(QtCore.Qt.PenCapStyle.RoundCap)
+            painter.setPen(pen)
+            painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+            for y in (6, 13, 20):
+                painter.drawLine(3, y, 23, y)
+        button.setIcon(QtGui.QIcon(menu_icon))
+        button.setIconSize(QtCore.QSize(26, 26))
         button.setObjectName('mlpro-plot-settings-button')
         button.setToolTip('Plot settings')
-        toolbar.addAction(session.record_action)
-        with as_file(files(__package__).joinpath('favicon.ico')) as icon_path:
+        toolbar.addWidget(button)
+        toolbar.addSeparator()
+
+        with as_file(files(__package__).joinpath('icon_transparent.png')) as icon_path:
             icon = QtGui.QIcon(QtGui.QPixmap(str(icon_path)))
         documentation = QtGui.QAction(icon, 'MLPro documentation', toolbar)
         documentation.setObjectName('mlpro-documentation-action')
@@ -304,10 +342,10 @@ class PlotBackendqtagg(PlotBackend):
         documentation.triggered.connect(
             lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl('https://mlpro.readthedocs.io/'))
         )
-        canvas._mlpro_settings_actions = (
-            session.record_action, toolbar.addWidget(spacer), toolbar.addWidget(button), documentation
-        )
         toolbar.addAction(documentation)
+        logo = toolbar.widgetForAction(documentation)
+        logo.setObjectName('mlpro-logo-button')
+        logo.setIconSize(QtCore.QSize(32, 32))
         canvas._mlpro_settings_ordinals = WeakKeyDictionary()
         canvas._mlpro_settings_next_ordinal = 1
 
@@ -345,17 +383,17 @@ class PlotBackendqtagg(PlotBackend):
         if session is not None:
             session.close()
             del p_figure._mlpro_qt_session
-        actions = getattr(canvas, '_mlpro_settings_actions', ())
-        for action in actions:
-            canvas.toolbar.removeAction(action)
-            action.deleteLater()
-        if actions:
-            canvas.toolbar.window().setAttribute(
+        toolbar = getattr(canvas, '_mlpro_toolbar', None)
+        if toolbar is not None:
+            window = toolbar.window()
+            window.setAttribute(
                 QtCore.Qt.WidgetAttribute.WA_AlwaysShowToolTips, canvas._mlpro_tooltip_attribute
             )
             del canvas._mlpro_tooltip_attribute
             canvas.mpl_disconnect(canvas._mlpro_settings_click)
-            del canvas._mlpro_settings_actions
+            window.removeToolBar(toolbar)
+            toolbar.deleteLater()
+            del canvas._mlpro_toolbar
         dialog = getattr(canvas, '_mlpro_settings_dialog', None)
         if dialog is not None:
             dialog.close()
@@ -562,7 +600,7 @@ class PlotBackendqtagg(PlotBackend):
             'show_statusbar': 'Show processed instances, completed refreshes and average FPS.',
             'video_format': 'MP4 uses FFmpeg. GIF uses Pillow.',
             'video_aspect_ratio': 'Set the drawable canvas ratio or keep its current geometry.',
-            'video_dpi': 'Output resolution in dots per inch.',
+            'video_height': 'Choose the output height in pixels, independent of window size.',
             'video_fps': 'Playback frames per second. GIF uses native delay rounding.',
             'video_crf': 'H.264 compression quality. Lower values retain more detail.',
 
@@ -896,24 +934,6 @@ class PlotBackendqtagg(PlotBackend):
                 option(
                     f'marker_{name}', label, p_parse=lambda value: float(value) if value else None
                 )
-        if owns_figure:
-            layout = group(column, 'Video Recording')
-            for name, label in (
-                ('video_format', 'Format'),
-                ('video_aspect_ratio', 'Aspect ratio'),
-                ('video_dpi', 'Quality (DPI)'),
-                ('video_fps', 'Playback FPS'),
-                ('video_crf', 'Compression quality'),
-            ):
-                entries = choices(settings._video_choices[name])
-                if name == 'video_crf':
-                    entries = list(zip(('Maximum', 'High', 'Standard', 'Compact'),
-                                       settings._video_choices[name]))
-                option(name, label, entries)
-            dimensions = QtWidgets.QLabel(panel)
-            dimensions.setObjectName('mlpro-recording-dimensions')
-            layout.addRow('Output size', dimensions)
-
         for layer in ('background', 'foreground') if owns_figure else ():
             layout = group(column, f'{layer.title()} Image')
             name = f'{layer}_image'
@@ -930,6 +950,24 @@ class PlotBackendqtagg(PlotBackend):
                 option('foreground_position', 'Canvas anchor',
                        choices(settings._foreground_positions))
                 option('foreground_margin', 'Edge margin (0 ≤ value < 0.5)', p_parse=float)
+
+        if owns_figure:
+            layout = group(column, 'Video Recording')
+            for name, label in (
+                ('video_format', 'Format'),
+                ('video_aspect_ratio', 'Aspect ratio'),
+                ('video_height', 'Resolution'),
+                ('video_fps', 'Playback FPS'),
+                ('video_crf', 'Compression quality'),
+            ):
+                entries = choices(settings._video_choices[name])
+                if name == 'video_crf':
+                    entries = list(zip(('Maximum', 'High', 'Standard', 'Compact'),
+                                       settings._video_choices[name]))
+                option(name, label, entries)
+            dimensions = QtWidgets.QLabel(panel)
+            dimensions.setObjectName('mlpro-recording-dimensions')
+            layout.addRow('Output size', dimensions)
 
         column.addStretch()
         p_scroll.setWidget(panel)
@@ -1024,7 +1062,10 @@ class _QtFigureSession:
         self._update_record_action()
 
         # 2. Start the clock and attach safe window and geometry callbacks.
-        self.started = monotonic()
+        self._refresh_time = None
+        self._refresh_intervals = deque(maxlen=25)
+        self._refresh_active = True
+        self._refresh_fps = 0.0
         self.frames = 0
         self.instances = 0
         self.writer = None
@@ -1079,8 +1120,7 @@ class _QtFigureSession:
             return
         host = getattr(self.figure, '_mlpro_host', None)
         instances = self.instances if getattr(host, '_has_plot_input_boundary', False) else 'N/A'
-        elapsed = monotonic() - self.started
-        fps = self.frames / elapsed if elapsed > 0 else 0
+        fps = self._refresh_fps
         for label, text in zip(
             self.labels, (f'Instances: {instances}', f'Frames: {self.frames}', f'FPS: {fps:.1f}')
         ):
@@ -1095,9 +1135,18 @@ class _QtFigureSession:
 
         # 1. Match the native H.264 writer's downward even alignment.
         settings = self.figure._mlpro_settings
+        height = settings.video_height
+        ratio = settings.video_aspect_ratio
+        if ratio == '16:9':
+            widths = (854, 1280, 1920, 2560, 3840, 7680)
+            return widths[settings._video_choices['video_height'].index(height)], height
+        if ratio == '4:3':
+            return height * 4 // 3, height
+        if ratio == '1:1':
+            return height, height
         alignment = 2 if settings.video_format == 'MP4' else 1
-        width, height = self.figure.get_size_inches() * settings.video_dpi
-        return int(width) // alignment * alignment, int(height) // alignment * alignment
+        width = round(height * self.canvas.width() / max(1, self.canvas.height()) / alignment)
+        return max(1, width) * alignment, height
 
 
 # --------------------------------------------------------------------------------------------------
@@ -1120,11 +1169,17 @@ class _QtFigureSession:
         settings = self.figure._mlpro_settings
         if settings is None:
             return
-        width, height = self.writer.frame_size if self.writer is not None else self._frame_size()
+        width, height = self._recording_size if self.writer is not None else self._frame_size()
         dimensions.setText(f'{width} × {height} px')
         for name in settings._video_choices:
             field = form.findChild(QtWidgets.QComboBox, name)
             field.setEnabled(self.writer is None)
+            if name == 'video_height':
+                labels = ('480p', 'HD', 'Full HD', 'QHD', '4K UHD', '8K UHD')
+                for index, height_option in enumerate(settings._video_choices[name]):
+                    label = (labels[index] if settings.video_aspect_ratio == '16:9'
+                             else f'{height_option}p')
+                    field.setItemText(index, label)
             if name == 'video_crf':
                 visible = settings.video_format == 'MP4'
                 field.setVisible(visible)
@@ -1213,12 +1268,17 @@ class _QtFigureSession:
                 writer = PillowWriter(fps=settings.video_fps)
             with NamedTemporaryFile(dir=target.parent, suffix=target.suffix, delete=False) as file:
                 temporary = Path(file.name)
-            self._export_geometry = (
-                (width + 0.125) / settings.video_dpi, (height + 0.125) / settings.video_dpi
-            )
-            self._export(p_operation=lambda: writer.setup(
-                fig=self.figure, outfile=temporary, dpi=settings.video_dpi
-            ))
+            dpi = height / self.figure.get_figheight()
+            self._export_geometry = ((width + 0.125) / dpi, (height + 0.125) / dpi)
+            def setup_writer():
+                writer.setup(fig=self.figure, outfile=temporary, dpi=dpi)
+                if writer.frame_size != (width, height):
+                    try:
+                        writer.finish()
+                    finally:
+                        raise ValueError('The writer could not use the selected output dimensions.')
+
+            self._export(p_operation=setup_writer)
         except Exception as error:
             if temporary is not None:
                 temporary.unlink(missing_ok=True)
@@ -1227,6 +1287,7 @@ class _QtFigureSession:
 
         # 3. Freeze the drawable geometry and the recording choices.
         self.writer = writer
+        self._recording_size = width, height
         self._temporary = temporary
         self._target = target
         self._captured = 0
@@ -1279,14 +1340,39 @@ class _QtFigureSession:
         if self._capturing or self.canvas.is_saving():
             return
         self.frames += 1
+        if self.writer is not None:
+            try:
+                self._export(p_operation=self.writer.grab_frame)
+                self._captured += 1
+            except Exception as error:
+                self.stop(p_error=error)
+
+        if self._refresh_active:
+            completed = monotonic()
+            if self._refresh_time is not None:
+                self._refresh_intervals.append(completed - self._refresh_time)
+                duration = sum(self._refresh_intervals)
+                if duration > 0:
+                    self._refresh_fps = len(self._refresh_intervals) / duration
+            self._refresh_time = completed
         self.update_status()
-        if self.writer is None:
-            return
-        try:
-            self._export(p_operation=self.writer.grab_frame)
-            self._captured += 1
-        except Exception as error:
-            self.stop(p_error=error)
+
+
+# --------------------------------------------------------------------------------------------------
+    def set_refresh_active(self, p_active: bool) -> None:
+        """
+        Freeze sampling while paused and start a fresh measurement window on resume.
+
+        Parameters
+        ----------
+        p_active : bool
+            Whether the workflow is currently admitting work.
+        """
+
+        if p_active != self._refresh_active:
+            self._refresh_active = p_active
+            self._refresh_time = None
+            self._refresh_intervals.clear()
 
 
 # --------------------------------------------------------------------------------------------------
@@ -1378,6 +1464,7 @@ class _QtFigureSession:
         self.canvas.mpl_disconnect(self._close_id)
         self.canvas.mpl_disconnect(self._resize_id)
         self.window.setStatusBar(None)
+        self.record_action.deleteLater()
 
 
 
@@ -1401,7 +1488,7 @@ class _StreamControls:
     Parameters
     ----------
     p_toolbar : QtWidgets.QToolBar
-        Native Matplotlib toolbar to extend.
+        Native MLPro toolbar to extend.
     """
 
 # --------------------------------------------------------------------------------------------------
@@ -1412,17 +1499,26 @@ class _StreamControls:
         self.running = False
         style = p_toolbar.style()
         icon = style.StandardPixmap
-        self._play_icon = style.standardIcon(icon.SP_MediaPlay)
-        self._pause_icon = style.standardIcon(icon.SP_MediaPause)
-        self.separator = p_toolbar.addSeparator()
-        self.toggle = p_toolbar.addAction(self._play_icon, 'Play')
+        def white_icon(p_shape):
+            pixmap = style.standardIcon(p_shape).pixmap(24, 24)
+            with QtGui.QPainter(pixmap) as painter:
+                painter.setCompositionMode(QtGui.QPainter.CompositionMode.CompositionMode_SourceIn)
+                painter.fillRect(pixmap.rect(), QtGui.QColor('white'))
+            return QtGui.QIcon(pixmap)
+
+        record = next(action for action in p_toolbar.actions()
+                      if action.objectName() == 'mlpro-record-action')
+        self.toggle = QtGui.QAction(white_icon(icon.SP_MediaPlay), 'Play', p_toolbar)
+        self._play_icon = self.toggle.icon()
+        self._pause_icon = white_icon(icon.SP_MediaPause)
         self.toggle.setObjectName('mlpro-play-pause')
-        self.step = p_toolbar.addAction(
-            style.standardIcon(icon.SP_MediaSkipForward), 'Step Forward'
-        )
+        self.step = QtGui.QAction(white_icon(icon.SP_MediaSkipForward), 'Step Forward', p_toolbar)
         self.step.setObjectName('mlpro-step-forward')
         self.step.setToolTip('Step Forward by the selected number of packets')
-        self.end = p_toolbar.addAction(style.standardIcon(icon.SP_MediaStop), 'End')
+        self.end = QtGui.QAction(white_icon(icon.SP_MediaStop), 'End', p_toolbar)
+        for action in (self.toggle, self.step, self.end):
+            p_toolbar.insertAction(record, action)
+        self.separator = p_toolbar.insertSeparator(record)
         self.end.setObjectName('mlpro-end')
         self.end.setToolTip('End the stream session')
 

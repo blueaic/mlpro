@@ -84,6 +84,7 @@
 # --                                - Measure draw starts and flush pending figures at exhaustion
 # -- 2026-12-09  3.9.0     DA       Refactoring class Plottable
 # --                                - Bind Qt recording preferences and refresh accounting
+# --                                - Persist output height and migrate old recording preferences
 # --                                - inactive visualization redirects all api methods to _disabled()
 # --                                - checks for active visualization removed from numerous methods
 # --                                - Persist canvas, plane, depth and marker settings
@@ -245,12 +246,12 @@ class PlotSettings(KWArgs):
     p_marker_edge_color, p_marker_fill_color : color or None, optional
         Native edge and fill colors. None uses the semantic color.
     p_show_statusbar : bool, optional
-        Show instance count, completed refresh count and average refresh rate in Qt. Default True.
+        Show instance count, completed refresh count and rolling refresh rate in Qt. Default True.
     p_video_format, p_video_aspect_ratio : str, optional
         Native recording format and canvas aspect ratio. Defaults are 'MP4' and 'Free'.
-    p_video_dpi, p_video_fps, p_video_crf : int, optional
-        Recording resolution, nominal playback rate and MP4 compression quality.
-        Defaults are 150 DPI, 25 frames per second and CRF 18.
+    p_video_height, p_video_fps, p_video_crf : int, optional
+        Recording height in pixels, nominal playback rate and MP4 compression quality.
+        Defaults are 1080 pixels high, 25 frames per second and CRF 18.
     p_show_controls, p_start_paused, p_wait_at_end : bool, optional
         Show eligible stream controls, start paused, and wait at exhaustion. All default to True.
     p_step_size : int, optional
@@ -314,7 +315,7 @@ class PlotSettings(KWArgs):
     _video_choices = {
         'video_format': ('MP4', 'GIF'),
         'video_aspect_ratio': ('Free', '4:3', '16:9', '1:1'),
-        'video_dpi': (72, 100, 150, 200, 300),
+        'video_height': (480, 720, 1080, 1440, 2160, 4320),
         'video_fps': (15, 25, 30, 60),
         'video_crf': (12, 18, 23, 28),
     }
@@ -407,7 +408,7 @@ class PlotSettings(KWArgs):
         p_show_statusbar: bool = True,
         p_video_format: str = 'MP4',
         p_video_aspect_ratio: str = 'Free',
-        p_video_dpi: int = 150,
+        p_video_height: int = 1080,
         p_video_fps: int = 25,
         p_video_crf: int = 18,
         **p_kwargs,
@@ -433,7 +434,7 @@ class PlotSettings(KWArgs):
             ('show_statusbar', p_show_statusbar),
             ('video_format', p_video_format),
             ('video_aspect_ratio', p_video_aspect_ratio),
-            ('video_dpi', p_video_dpi),
+            ('video_height', p_video_height),
             ('video_fps', p_video_fps),
             ('video_crf', p_video_crf),
             ('step_rate', p_step_rate),
@@ -704,6 +705,9 @@ class PlotSettings(KWArgs):
         if not isinstance(saved, dict):
             return
 
+        if 'video_dpi' in saved and 'video_height' not in saved:
+            self.video_height = 1080
+
         for name in self._editable_options:
             if name in saved:
                 try:
@@ -894,7 +898,7 @@ class PlotSettings(KWArgs):
             p_show_statusbar=self.show_statusbar,
             p_video_format=self.video_format,
             p_video_aspect_ratio=self.video_aspect_ratio,
-            p_video_dpi=self.video_dpi,
+            p_video_height=self.video_height,
             p_video_fps=self.video_fps,
             p_video_crf=self.video_crf,
             p_dark_mode=self.dark_mode,

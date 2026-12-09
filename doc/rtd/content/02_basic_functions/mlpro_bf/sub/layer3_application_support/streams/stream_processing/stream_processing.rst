@@ -88,7 +88,7 @@ When an external instance dictionary starts a new workflow cycle, the workflow r
 **Range of asynchronicity.** StreamTask and StreamWorkflow inherit MLPro's multitasking concepts. Their ``p_range_max`` setting controls the permitted execution range, from synchronous execution to thread- or process-based execution where supported. DSP pipelines can therefore retain the same logical task graph while adapting execution to the application environment.
 
 **Interactive execution.** A visual workflow running synchronously on the GUI thread with a
-usable Qt master toolbar opens paused. Select ``p_range_max=Range.C_RANGE_NONE`` when constructing
+usable MLPro toolbar on the Qt master opens paused. Select ``p_range_max=Range.C_RANGE_NONE`` when constructing
 the workflow for this mode. Arrange the master, task and helper windows before selecting
 the **Play/Pause** toolbar action or **Step Forward**. One step admits one complete call to
 :meth:`~mlpro.bf.streams.basics.StreamWorkflow.run` and counts it after the successors finish.
@@ -152,6 +152,9 @@ With the Qt status bar enabled, a workflow figure counts ordinary new entries at
 after successful processing. A task with its own figure counts entries at its resolved task input.
 Tasks sharing the workflow figure do not count their downstream deliveries again. Obsolete
 entries and control packets, including end of stream, do not increase the count.
+The status bar also shows completed refreshes and the rolling rate over up to 25 intervals.
+Pause freezes the rate. Play or a new Step starts a fresh measurement window, and
+synchronous recording contributes to the measured intervals.
 
 With ``p_wait_at_end=True`` and eligible Qt controls, the plots stay open after the final
 redraw for inspection, native navigation, live settings and Save. Press **End** to return
