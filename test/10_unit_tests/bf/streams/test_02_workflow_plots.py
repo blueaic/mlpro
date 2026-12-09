@@ -1018,13 +1018,17 @@ def test_recording_at_workflow_boundaries(qt_demo, monkeypatch, tmp_path, report
 
 
 # --------------------------------------------------------------------------------------------------
-def test_nd_history_numeric_features_and_renormalization(qt_demo, monkeypatch, report_summary):
+@pytest.mark.parametrize('p_task', ['minmax', 'z-transform', 'moving-average'])
+def test_nd_history_numeric_features_and_renormalization(
+    qt_demo, monkeypatch, report_summary, p_task
+):
     """
     Preserve retention, timestamp conversion and feature indices in an adaptive ND plot.
     """
 
     # 1. Bind numeric and non-numeric dimensions in the same feature space.
     from datetime import timedelta
+    from types import SimpleNamespace
 
     import numpy as np
 
@@ -1032,6 +1036,8 @@ def test_nd_history_numeric_features_and_renormalization(qt_demo, monkeypatch, r
     from mlpro.bf.streams import Feature, Instance
     from mlpro.bf.various import Log
     from mlpro.oa.streams.tasks.normalizers.minmax import NormalizerMinMax
+    from mlpro.oa.streams.tasks.normalizers.ztrans import NormalizerZTransform
+    from mlpro.oa.streams.tasks.statistics.moving_average import MovingAverage
 
     space = ESpace()
     for name, base_set in (('x', 'R'), ('label', 'DO'), ('y', 'R')):
@@ -1049,7 +1055,11 @@ def test_nd_history_numeric_features_and_renormalization(qt_demo, monkeypatch, r
     settings = PlotSettings(
         p_view='ND', p_axes=axes, p_view_autoselect=False, p_plot_horizon=2, p_data_horizon=3,
     )
-    task = NormalizerMinMax(p_visualize=True, p_logging=Log.C_LOG_NOTHING)
+    task_type = {
+        'minmax': NormalizerMinMax, 'z-transform': NormalizerZTransform,
+        'moving-average': MovingAverage,
+    }[p_task]
+    task = task_type(p_visualize=True, p_logging=Log.C_LOG_NOTHING)
     task.init_plot(p_figure=figure, p_plot_settings=settings)
     try:
         # 2. Trim an extreme value and check native line coordinates and drawable limits.
@@ -1073,8 +1083,11 @@ def test_nd_history_numeric_features_and_renormalization(qt_demo, monkeypatch, r
             dimensions.append(p_dim)
             p_data[:] = [value + 10 * (p_dim + 1) for value in p_data]
 
-        monkeypatch.setattr(task, 'renormalize', renormalize)
-        task._update_plot_data_nd()
+        if p_task == 'moving-average':
+            task._update_plot_data_nd(p_normalizer=SimpleNamespace(renormalize=renormalize))
+        else:
+            monkeypatch.setattr(task, 'renormalize', renormalize)
+            task._update_plot_data_nd()
         task.update_plot(p_instances={second.id: ('-', second)})
         assert dimensions == [0, 2]
         assert list(axes.lines) == [x_line, y_line]

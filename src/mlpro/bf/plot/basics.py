@@ -1861,13 +1861,16 @@ class Plottable:
 
         # 1. Update the shared configuration before touching figures.
         settings = self._plot_settings
-        session = getattr(self._figure, '_mlpro_qt_session', None)
-        if p_name in settings._video_choices and session is not None and session.writer is not None:
-            raise ParamError('Stop recording before changing video settings.')
+        figures = {plot._figure for plot in settings._registered_obj}
+        if p_name in settings._video_choices:
+            for figure in figures:
+                session = getattr(figure, '_mlpro_qt_session', None)
+                if session is not None and figure._mlpro_settings is settings:
+                    if session.writer is not None:
+                        raise ParamError('Stop recording before changing video settings.')
         previous_planes = settings.view_3d_image_planes
         settings._set_option(p_name=p_name, p_value=p_value)
         settings._save_option(p_name=p_name)
-        figures = {plot._figure for plot in settings._registered_obj}
         if p_name in (
             'max_fps',
             'max_instances_per_sec',

@@ -10,7 +10,7 @@
 # -- 2025-07-07  1.1.0     DA       Class MovingAverage: removal of crosshair in nD view
 # -- 2025-07-11  1.2.0     DA       Class MovingAverage: new parameter p_renormalize_plot_data
 # -- 2026-12-08  1.2.1     DA       Exclude control packets from moving-average plotting
-# -- 2026-12-09  1.2.2     DA       Recompute ND limits after renormalizing numeric history
+# -- 2026-12-09  1.2.2     DA       Map retained ND observations to their numeric feature indices
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -270,5 +270,3 @@ class MovingAverage(OAStreamTask, Properties):
 
         for dim, plot_data in zip(self._plot_nd_feature_indices, self._plot_nd_plots):
             p_normalizer.renormalize(p_data=plot_data[0], p_dim=dim)
-
-        self._update_ax_limits = self._recalc_ax_limits = True

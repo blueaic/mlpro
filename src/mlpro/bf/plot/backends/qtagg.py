@@ -268,6 +268,11 @@ class PlotBackendqtagg(PlotBackend):
 
         # 1. Track the last interacted axes and keep the settings affordance rightmost.
         canvas = p_figure.canvas
+        window = getattr(canvas.manager, 'window', None)
+        if not isinstance(window, QtWidgets.QMainWindow):
+            return
+        session = _QtFigureSession(p_figure=p_figure)
+        p_figure._mlpro_qt_session = session
         toolbar = getattr(canvas, 'toolbar', None)
         if not isinstance(toolbar, QtWidgets.QToolBar):
             return
@@ -287,8 +292,6 @@ class PlotBackendqtagg(PlotBackend):
         button.setFont(font)
         button.setObjectName('mlpro-plot-settings-button')
         button.setToolTip('Plot settings')
-        session = _QtFigureSession(p_figure=p_figure)
-        p_figure._mlpro_qt_session = session
         toolbar.addAction(session.record_action)
         with as_file(files(__package__).joinpath('favicon.ico')) as icon_path:
             icon = QtGui.QIcon(QtGui.QPixmap(str(icon_path)))

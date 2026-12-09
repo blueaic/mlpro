@@ -976,7 +976,15 @@ def test_native_recording_output(
     )
     for name, value in (('video_format', p_format), ('video_dpi', 72), ('video_fps', p_fps)):
         qt_plot._edit_plot_option(p_name=name, p_value=value)
+    foreground = tmp_path / 'foreground.png'
+    Image.new('RGB', (12, 12), (0, 255, 0)).save(foreground)
+    for name, value in (
+        ('foreground_image', foreground), ('foreground_position', 'top-left'),
+        ('foreground_alpha', 1.0), ('show_foreground', True),
+    ):
+        qt_plot._edit_plot_option(p_name=name, p_value=value)
     dimensions = session._frame_size()
+    foreground_pixel = (int(dimensions[0] * 0.08), int(dimensions[0] * 0.08))
     session.record_action.trigger()
     assert session.writer is not None
     for background in ('red', 'red', 'blue'):
@@ -989,6 +997,7 @@ def test_native_recording_output(
         with Image.open(output) as image:
             assert image.n_frames == 2 and image.size == dimensions
             assert image.convert('RGB').getpixel((0, 0)) == (255, 0, 0)
+            assert image.convert('RGB').getpixel(foreground_pixel) == (0, 255, 0)
             image.seek(1)
             assert image.info['duration'] == p_delay
             assert image.convert('RGB').getpixel((0, 0)) == (0, 0, 255)
@@ -1074,3 +1083,30 @@ def test_recording_cleanup(qt_plot, monkeypatch, tmp_path, report_summary, p_out
     if p_outcome == 'close':
         assert calls == ['setup', 'grab', 'finish']
     report_summary('Recording cleanup', p_outcome, 'Output, writer, and resize state verified')
+
+
+# --------------------------------------------------------------------------------------------------
+def test_qt_statusbar_without_toolbar(qt_plot, report_summary):
+    """
+    Expose the status bar on a native Qt plot even without a navigation toolbar.
+    """
+
+    # 1. Open a separate figure with native toolbar creation disabled.
+    import matplotlib
+    from matplotlib import pyplot as plt
+
+    settings = PlotSettings(p_view='2D')
+    plot = Visual(p_visualize=True)
+    with matplotlib.rc_context({'toolbar': 'None'}):
+        plot.init_plot(p_plot_settings=settings)
+    try:
+        canvas = plot._figure.canvas
+        session = plot._figure._mlpro_qt_session
+        assert canvas.toolbar is None
+        assert session.statusbar.isVisible()
+        assert session.frames == 1
+        report_summary('Qt status bar', 'Standalone figure without toolbar',
+                       'Visible status and completed initial refresh verified')
+    finally:
+        plot.remove_plot(p_refresh=False)
+        plt.close(plot._figure)

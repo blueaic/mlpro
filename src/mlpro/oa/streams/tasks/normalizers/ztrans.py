@@ -26,7 +26,7 @@
 ## -- 2025-06-06  1.4.0     DA       Refactoring: p_inst -> p_instance/s
 ## -- 2025-06-25  2.0.0     DA       Refactoring, simplification, correction
 ## -- 2025-07-05  2.1.0     DA       Refactoring: new parent OAStreamNormalizer
-# -- 2026-12-09  2.1.1     DA       Recompute ND limits after renormalizing numeric history
+# -- 2026-12-09  2.1.1     DA       Map retained ND observations to their numeric feature indices
 ## -------------------------------------------------------------------------------------------------
 
 """
@@ -205,8 +205,6 @@ class NormalizerZTransform (Norm.NormalizerZTrans, OAStreamNormalizer):
 
         for dim, plot_data in zip(self._plot_nd_feature_indices, self._plot_nd_plots):
             self.renormalize(p_data=plot_data[0], p_dim=dim)
-
-        self._update_ax_limits = self._recalc_ax_limits = True
 
 
 ## -------------------------------------------------------------------------------------------------
