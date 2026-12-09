@@ -52,6 +52,11 @@ Select perspective (``p_3d_projection='persp'``) or orthographic (``'ortho'``) p
 The default perspective focal length is ``p_3d_focal_length=0.3``.
 ``p_3d_box_aspect`` accepts three positive ratios. ``p_3d_depthshade`` applies to artists
 with native depth shading. Leaving either option unset preserves the applicable native behavior.
+For native scatter with a known restorable baseline, set ``p_3d_depthshade_minalpha`` to
+a value from 0 to 1. Its default is ``None``, which retains that baseline. This floor has an
+effect only while native shading is active. Marker-only lines remain unshaded. External scatter
+with an unknown baseline keeps the existing shading switch and has no minimum-opacity control.
+
 The initial camera angles are azimuth −60°, elevation 30° and roll 0°. Set them with
 ``p_3d_init_azim``, ``p_3d_init_elev`` and ``p_3d_init_roll``.
 
@@ -61,16 +66,96 @@ The default increments are zero. Toggle rotation with ``p_3d_auto_rotate`` witho
 configured angles per draw. Use native navigation to change the view while the workflow is
 paused or waiting at the end of the stream.
 
+Canvas images and 3D planes
+---------------------------
+
+The figure host controls both canvas image layers. The canvas fits them on resize and includes
+them in normal exports, including exports at different DPI. Browse for a local file or clear the
+path in the editor. Geometry JSON stores the paths and options. A missing or unreadable file
+leaves the ordinary plot visible. Reselect a file to reload it.
+
+Background defaults are ``p_background_image=None``, ``p_show_background=True``,
+``p_background_alpha=1.0``, ``p_background_fit='cover'`` and
+``p_background_interpolation='bilinear'``. Centered fitting supports ``cover`` (fill and crop),
+``contain`` (show the complete image), ``stretch``, and ``original`` (one source pixel per
+renderer pixel). Interpolation also supports ``nearest``. An active background shows through
+the axes patches and 3D pane fills, which recover their original state when it is hidden.
+
+Foreground defaults are ``p_foreground_image=None``, ``p_show_foreground=True``,
+``p_foreground_alpha=0.8``, ``p_foreground_size=0.15``,
+``p_foreground_position='bottom-right'`` and ``p_foreground_margin=0.02``. Size and margin
+are fractions of canvas width. Combine top, middle or bottom with left, center or right.
+Both layers multiply source alpha by layer opacity. The canvas clips overflow.
+
+.. code-block:: python
+
+   from mlpro.bf.plot import PlotSettings
+
+   settings = PlotSettings(
+       p_view='2D', p_background_image='canvas.png', p_background_fit='contain',
+       p_foreground_image='watermark.png', p_foreground_position='top-right',
+   )
+
+Each 3D axes owner can configure six ordered plane records. An omitted plane configuration
+initializes six disabled slots. Each slot defaults to ``image=None``, ``orientation='xy'``,
+``position=0.0``, ``alpha=1.0``, ``fit='stretch'`` and ``resolution=64``. Set
+``enabled=True`` to display an assigned image. Orientations are XY, XZ and YZ. Position is a
+data coordinate normal to the plane. ``contain`` centers the image in the current data extents
+and retains its aspect ratio. Resolution sets the longest raster edge in cells (1–256).
+
+.. code-block:: python
+
+   planes = [
+       {'enabled': True, 'image': 'cross-section.png', 'orientation': 'xy', 'position': 0.5},
+       {}, {}, {}, {}, {},
+   ]
+   settings = PlotSettings(p_view='3D', p_3d_image_planes=planes)
+
+Planes follow the camera, preserve plot limits and hide when their normal position is outside
+the current limits. Matplotlib sorts the translucent surfaces using its native painter order.
+Intersecting surfaces may appear in an unexpected order as the camera moves.
+
+Stream data markers
+-------------------
+
+For existing data markers, ``p_marker_shape``, ``p_marker_size``, ``p_marker_alpha``,
+``p_marker_edge_color``, ``p_marker_edge_width`` and ``p_marker_fill_color`` default to
+``None``, which uses the native semantic style. Size and edge width are in points. Fill applies
+to filled markers. The markerless ND stream feature lines and geometric plots retain their
+existing styles.
+
+With ``p_temporal_fading=True``, the newest displayed 3D stream observation has full marker
+opacity and the oldest uses the minimum opacity factor (default 0.1). The default linear curve
+and optional exponential curve interpolate over visible append order after removal and retention.
+A single observation has full marker opacity.
+
+.. code-block:: python
+
+   settings = PlotSettings(
+       p_view='3D', p_temporal_fading=True, p_fading_curve='exponential',
+       p_fading_min_alpha=0.2, p_marker_shape='o', p_marker_alpha=0.9,
+   )
+
 Live settings and stream workflow controls
 -------------------------------------------
 
-Right-click a Qt plot and select **Plot settings**. Changes apply immediately to the assigned
-settings, including plots that share them. Edit the theme, axes, grids and foreground behavior.
+Select **Plot settings** (☰) at the right end of the Qt navigation toolbar, including in
+windows without workflow controls. If the figure has independent settings, use the target
+selector to switch among configurations. The initial target follows the last axes you interacted
+with, or the figure host. Changes apply immediately to all plots sharing the selected settings.
+Appearance and Refresh and stream pacing start expanded. Camera and depth shading, Background
+image, Foreground image, 3D plane images, Temporal fading and Marker styling start collapsed
+when applicable. Hover over a field for its units and special values.
 ``p_force_fg=True`` keeps a Qt window on top by default. Set it to false in the initial settings
 or turn off **Keep window on top** in the dialog. Adjust the step rate and refresh ceiling.
 For 3D plots, edit projection, focal length, box aspect, applicable depth shading and rotation.
 For ND plots, set the visible history over retained observations. The master also offers step
 size and the final-wait preference before exhaustion.
+
+.. figure:: images/qt-plot-settings.png
+   :alt: Native Qt plot showing a translucent interior image plane and the live settings editor.
+
+   The Qt settings editor next to a 3D plot with an interior image plane.
 
 The geometry JSON at ``~/mlpro-plot-settings/<script>.json`` stores accepted Qt settings edits
 and toolbar step-size changes. A task or workflow's type and supplied name identify its record

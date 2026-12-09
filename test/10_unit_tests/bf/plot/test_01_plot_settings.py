@@ -6,11 +6,12 @@
 # -- History :
 # -- yyyy-mm-dd  Ver.      Auth.    Description
 # -- 2026-12-08  1.0.0     DA       Verify native plot settings and the binding lifecycle
+# -- 2026-12-09  1.1.0     DA       Verify image geometry, style settings and Qt access
 # --                                - Simulate draw duration on a shared figure
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 1.0.0 (2026-12-08)
+Ver. 1.1.0 (2026-12-09)
 
 Verify native plotting and settings without a stream workflow.
 """
@@ -453,3 +454,157 @@ def test_legend_visibility(qt_plot, p_view, report_summary):
         report_summary('Legend visibility', p_view, 'hide, rebuild, show and hide verified')
     finally:
         plot.remove_plot(p_refresh=False)
+
+
+# --------------------------------------------------------------------------------------------------
+def test_image_style_validation_and_copy(tmp_path, report_summary):
+    """
+    Reject malformed edits atomically and retain independent image plane records.
+    """
+
+    # 1. Initialize optional settings and verify native normalization.
+    image = tmp_path / 'image.png'
+    settings = PlotSettings(
+        p_view='3D', p_background_image=image, p_marker_fill_color='red',
+        p_3d_image_planes=[{'orientation': 'XZ', 'enabled': True}, {}, {}, {}, {}, {}],
+    )
+    assert settings.background_image == str(image)
+    assert settings.marker_fill_color == (1, 0, 0, 1)
+    assert settings.view_3d_image_planes[0]['orientation'] == 'xz'
+    assert settings.foreground_size == 0.15
+    assert settings.fading_min_alpha == 0.1
+    copied = settings.copy()
+    copied.view_3d_image_planes[0]['resolution'] = 1
+    assert settings.view_3d_image_planes[0]['resolution'] == 64
+    with pytest.raises(ParamError):
+        settings._set_option(p_name='foreground_size', p_value=float('nan'))
+    assert settings.foreground_size == 0.15
+    with pytest.raises(ParamError):
+        settings._set_option(p_name='view_3d_image_planes', p_value=[{}] * 5 + [{'alpha': 2}])
+    assert settings.view_3d_image_planes[0]['enabled'] is True
+    recovered = settings._normalize_planes(
+        p_value=[{'alpha': 2, 'position': 1}, {'orientation': 'YZ'}], p_restore=True
+    )
+    assert recovered[0]['alpha'] == 1
+    assert recovered[0]['position'] == 1
+    assert recovered[1]['orientation'] == 'yz'
+    report_summary('Style validation', '6 slots and a local image', 'Atomic and independent')
+
+
+# --------------------------------------------------------------------------------------------------
+def test_canvas_images_and_plane_surfaces(tmp_path, report_summary):
+    """
+    Verify renderer-relative canvas bounds and native 3D surfaces on an Agg canvas.
+    """
+
+    # 1. Use a translucent, rectangular raster to distinguish fit and opacity.
+    from io import BytesIO
+
+    import numpy as np
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+    from matplotlib.image import imsave, imread
+    from mlpro.bf.plot._images import canvas_bounds, sync_canvas, sync_planes
+
+    figure = Figure(figsize=(4, 3), dpi=100)
+    FigureCanvasAgg(figure)
+    axes = figure.add_subplot(projection='3d')
+    image = tmp_path / 'raster.png'
+    data = np.broadcast_to(np.array([1, 0, 0, 0.5]), (8, 16, 4))
+    imsave(image, data)
+    settings = PlotSettings(
+        p_view='3D', p_background_image=image, p_foreground_image=image,
+        p_background_alpha=0.5,
+        p_3d_image_planes=[
+            {'image': image, 'enabled': True, 'position': 0.4 + (slot % 2) * 0.1,
+             'orientation': ('xy', 'xz', 'yz')[slot % 3], 'resolution': 4}
+            for slot in range(6)
+        ],
+    )
+    initial_fill = axes.patch.get_fill()
+    sync_canvas(p_figure=figure, p_settings=settings)
+    cache, artists, _, _ = figure._mlpro_canvas_images
+    assert artists['background'].get_alpha() == 0.5
+    assert not axes.patch.get_fill()
+    assert all(not axis.pane.get_fill() for axis in (axes.xaxis, axes.yaxis, axes.zaxis))
+    for fit, expected in {
+        'cover': (-100, 0, 600, 300), 'contain': (0, 50, 400, 200),
+        'stretch': (0, 0, 400, 300), 'original': (192, 146, 16, 8),
+    }.items():
+        settings.background_fit = fit
+        assert canvas_bounds(figure, settings, 'background', data.shape).bounds == expected
+    assert canvas_bounds(figure, settings, 'foreground', data.shape).bounds == (332, 8, 60, 30)
+    pixels = cache['background'][1]
+    sync_canvas(p_figure=figure, p_settings=settings)
+    assert cache['background'][1] is pixels
+    figure.set_size_inches(5, 3)
+    with BytesIO() as output:
+        figure.savefig(output, dpi=200)
+        output.seek(0)
+        exported = imread(output, format='png')
+        assert exported.shape[:2] == (600, 1000)
+        assert np.any(exported[..., 0] > exported[..., 1])
+    limits = axes.get_xlim3d(), axes.get_ylim3d(), axes.get_zlim3d()
+    sync_planes(p_axes=axes, p_settings=settings)
+    assert len(axes.collections) == 6
+    assert limits == (axes.get_xlim3d(), axes.get_ylim3d(), axes.get_zlim3d())
+    assert all(np.allclose(artist.get_facecolors()[:, 3], 127 / 255)
+               for artist in axes.collections)
+    settings.view_3d_image_planes[0]['position'] = 4
+    sync_planes(p_axes=axes, p_settings=settings)
+    assert len(axes.collections) == 5
+    sync_planes(p_axes=axes, p_settings=None)
+    assert len(axes.collections) == 0
+    settings.show_background = False
+    sync_canvas(p_figure=figure, p_settings=settings)
+    assert axes.patch.get_fill() == initial_fill
+    assert 'background' not in artists
+    report_summary('Canvas and planes', '4 fits, 2 layers, 6 planes', 'Resize and export verified')
+
+
+# --------------------------------------------------------------------------------------------------
+def test_native_settings_button_and_groups(qt_plot, report_summary):
+    """
+    Open the grouped settings editor directly from a standalone Qt toolbar.
+    """
+
+    # 1. Verify native order, modeless access and group defaults.
+    from matplotlib.backends.qt_compat import QtWidgets
+
+    canvas = qt_plot._figure.canvas
+    button = canvas.toolbar.findChild(QtWidgets.QToolButton, 'mlpro-plot-settings-button')
+    assert button.toolTip() == 'Plot settings'
+    assert canvas.toolbar.widgetForAction(canvas.toolbar.actions()[-1]) is button
+    button.click()
+    dialog = canvas._mlpro_settings_dialog
+    assert dialog is not None and not dialog.isModal()
+    assert not dialog.findChild(QtWidgets.QComboBox, 'mlpro-settings-target').isVisible()
+    groups = {widget.text(): widget for widget in dialog.findChildren(QtWidgets.QToolButton)}
+    assert groups['Appearance'].isChecked()
+    assert groups['Refresh and stream pacing'].isChecked()
+    assert not groups['3D plane images'].isChecked()
+    assert not groups['Plane 6'].isChecked()
+    assert dialog.findChild(QtWidgets.QScrollArea).widgetResizable()
+    assert groups['Plane 6'].toolTip()
+    second = Visual(p_visualize=True)
+    axes = qt_plot._figure.add_subplot(122)
+    axes.set_title('Independent')
+    second_settings = PlotSettings(p_view='2D', p_axes=axes)
+    second.init_plot(p_figure=qt_plot._figure, p_plot_settings=second_settings)
+    try:
+        selector = dialog.findChild(QtWidgets.QComboBox, 'mlpro-settings-target')
+        assert selector.count() == 2 and selector.isVisible()
+        choice = selector.findData(second_settings)
+        assert selector.itemText(choice).startswith('Independent (')
+        selector.setCurrentIndex(choice)
+        assert dialog.findChild(QtWidgets.QLineEdit, 'view_3d_focal_length') is None
+        assert dialog.findChild(QtWidgets.QLineEdit, 'max_fps') is None
+        checkbox = dialog.findChild(QtWidgets.QCheckBox, 'show_grids')
+        checkbox.click()
+        assert second_settings.show_grids is False
+        assert qt_plot.get_plot_settings().show_grids is True
+    finally:
+        second.remove_plot(p_refresh=False)
+    assert selector.count() == 1 and not selector.isVisible()
+
+    report_summary('Qt settings editor', 'Standalone 3D figure', 'Direct access and group defaults')

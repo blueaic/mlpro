@@ -85,6 +85,7 @@
 # -- 2026-12-09  3.9.0     DA       Refactoring class Plottable
 # --                                - inactive visualization redirects all api methods to _disabled()
 # --                                - checks for active visualization removed from numerous methods
+# --                                - Persist canvas, 3D plane, depth and data marker settings
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -209,6 +210,38 @@ class PlotSettings(KWArgs):
         Three positive box proportions. None uses the native aspect.
     p_3d_depthshade : bool or None, optional
         Override for supported native artists. None preserves their individual settings.
+    p_background_image, p_foreground_image : str or Path or None, optional
+        Local figure layer paths. None disables the respective layer.
+    p_show_background, p_show_foreground : bool, optional
+        Show configured canvas layers. Both default to True.
+    p_background_alpha, p_foreground_alpha : float, optional
+        Layer opacity from zero to one. Defaults are 1.0 and 0.8, respectively.
+    p_background_fit : {'cover', 'contain', 'stretch', 'original'}, optional
+        Centered canvas fit. Defaults to 'cover'.
+    p_background_interpolation : {'nearest', 'bilinear'}, optional
+        Image resampling method. Defaults to 'bilinear'.
+    p_foreground_size, p_foreground_margin : float, optional
+        Fractions of the canvas width. Defaults are 0.15 and 0.02, respectively.
+    p_foreground_position : str, optional
+        Top, middle or bottom combined with left, center or right. Defaults to 'bottom-right'.
+    p_3d_image_planes : sequence of dict or None, optional
+        Six ordered plane settings. None initializes six disabled slots.
+    p_3d_depthshade_minalpha : float or None, optional
+        Native opacity floor from zero to one where the artist's baseline can be restored.
+    p_temporal_fading : bool, optional
+        Fade retained 3D stream observations by visible age. Defaults to False.
+    p_fading_min_alpha : float, optional
+        Opacity multiplier for the oldest observation. Defaults to 0.1.
+    p_fading_curve : {'linear', 'exponential'}, optional
+        Normalized age weighting. Defaults to 'linear'.
+    p_marker_shape : str or None, optional
+        Native named marker. None uses the data plot's semantic marker.
+    p_marker_size, p_marker_edge_width : float or None, optional
+        Marker size and edge width in points. None uses the native style.
+    p_marker_alpha : float or None, optional
+        Marker opacity from zero to one. None uses the native style.
+    p_marker_edge_color, p_marker_fill_color : color or None, optional
+        Native edge and fill colors. None uses the semantic color.
     p_show_controls, p_start_paused, p_wait_at_end : bool, optional
         Show eligible stream controls, start paused, and wait at exhaustion. All default to True.
     p_step_size : int, optional
@@ -221,7 +254,56 @@ class PlotSettings(KWArgs):
 
     C_VALID_VIEWS = [C_VIEW_2D, C_VIEW_3D, C_VIEW_ND]
 
+    _plane_defaults = {
+        'enabled': False, 'image': None, 'orientation': 'xy', 'position': 0.0,
+        'alpha': 1.0, 'fit': 'stretch', 'resolution': 64,
+    }
+    _image_fits = ('cover', 'contain', 'stretch', 'original')
+    _foreground_positions = tuple(
+        f'{vertical}-{horizontal}'
+        for vertical in ('top', 'middle', 'bottom')
+        for horizontal in ('left', 'center', 'right')
+    )
+
+    _style_choices = {
+        'background_fit': _image_fits,
+        'background_interpolation': ('nearest', 'bilinear'),
+        'foreground_position': _foreground_positions,
+        'orientation': ('xy', 'xz', 'yz'),
+        'fit': ('stretch', 'contain'),
+        'fading_curve': ('linear', 'exponential'),
+    }
+    _optional_styles = (
+        'view_3d_depthshade_minalpha', 'marker_shape', 'marker_size', 'marker_alpha',
+        'marker_edge_color', 'marker_edge_width', 'marker_fill_color',
+    )
+    _style_options = (
+        'background_image',
+        'show_background',
+        'background_alpha',
+        'background_fit',
+        'background_interpolation',
+        'foreground_image',
+        'show_foreground',
+        'foreground_alpha',
+        'foreground_size',
+        'foreground_position',
+        'foreground_margin',
+        'view_3d_depthshade_minalpha',
+        'temporal_fading',
+        'fading_min_alpha',
+        'fading_curve',
+        'marker_shape',
+        'marker_size',
+        'marker_alpha',
+        'marker_edge_color',
+        'marker_edge_width',
+        'marker_fill_color',
+    )
+
     _editable_options = (
+        *_style_options,
+        'view_3d_image_planes',
         'dark_mode',
         'show_axes',
         'show_grids',
@@ -280,6 +362,28 @@ class PlotSettings(KWArgs):
         p_wait_at_end: bool = True,
         p_max_instances_per_sec: float = 0.0,
         p_show_legend: bool = True,
+        p_background_image: str | Path | None = None,
+        p_show_background: bool = True,
+        p_background_alpha: float = 1.0,
+        p_background_fit: str = 'cover',
+        p_background_interpolation: str = 'bilinear',
+        p_foreground_image: str | Path | None = None,
+        p_show_foreground: bool = True,
+        p_foreground_alpha: float = 0.8,
+        p_foreground_size: float = 0.15,
+        p_foreground_position: str = 'bottom-right',
+        p_foreground_margin: float = 0.02,
+        p_3d_image_planes: list[dict] | None = None,
+        p_3d_depthshade_minalpha: float | None = None,
+        p_temporal_fading: bool = False,
+        p_fading_min_alpha: float = 0.1,
+        p_fading_curve: str = 'linear',
+        p_marker_shape: str | None = None,
+        p_marker_size: float | None = None,
+        p_marker_alpha: float | None = None,
+        p_marker_edge_color: object = None,
+        p_marker_edge_width: float | None = None,
+        p_marker_fill_color: object = None,
         **p_kwargs,
     ):
 
@@ -323,6 +427,28 @@ class PlotSettings(KWArgs):
             ('start_paused', p_start_paused),
             ('step_size', p_step_size),
             ('wait_at_end', p_wait_at_end),
+            ('background_image', p_background_image),
+            ('show_background', p_show_background),
+            ('background_alpha', p_background_alpha),
+            ('background_fit', p_background_fit),
+            ('background_interpolation', p_background_interpolation),
+            ('foreground_image', p_foreground_image),
+            ('show_foreground', p_show_foreground),
+            ('foreground_alpha', p_foreground_alpha),
+            ('foreground_size', p_foreground_size),
+            ('foreground_position', p_foreground_position),
+            ('foreground_margin', p_foreground_margin),
+            ('view_3d_image_planes', p_3d_image_planes),
+            ('view_3d_depthshade_minalpha', p_3d_depthshade_minalpha),
+            ('temporal_fading', p_temporal_fading),
+            ('fading_min_alpha', p_fading_min_alpha),
+            ('fading_curve', p_fading_curve),
+            ('marker_shape', p_marker_shape),
+            ('marker_size', p_marker_size),
+            ('marker_alpha', p_marker_alpha),
+            ('marker_edge_color', p_marker_edge_color),
+            ('marker_edge_width', p_marker_edge_width),
+            ('marker_fill_color', p_marker_fill_color),
         ):
             self._set_option(p_name=name, p_value=value)
         if not isinstance(p_plot_horizon, Integral) or isinstance(p_plot_horizon, bool):
@@ -362,6 +488,22 @@ class PlotSettings(KWArgs):
         """
 
         # 1. Apply the same value constraints at construction and during live editing.
+        if p_name == 'view_3d_image_planes':
+            p_value = self._normalize_planes(p_value=p_value)
+        elif p_name in self._style_options:
+            p_value = self._normalize_style(p_name=p_name, p_value=p_value)
+        else:
+            p_value = self._normalize_existing_option(p_name=p_name, p_value=p_value)
+        setattr(self, p_name, p_value)
+
+
+# --------------------------------------------------------------------------------------------------
+    def _normalize_existing_option(self, p_name: str, p_value: object) -> object:
+        """
+        Validate a pre-existing plot option.
+        """
+
+        # 1. Normalize the supported types and ranges.
         match p_name:
             case 'step_rate' | 'step_size' | 'plot_horizon':
                 valid = isinstance(p_value, Integral) and not isinstance(p_value, bool)
@@ -405,7 +547,92 @@ class PlotSettings(KWArgs):
         if not valid:
             raise ParamError(f'Invalid value for {p_name}: {p_value!r}')
 
-        setattr(self, p_name, p_value)
+        return p_value
+
+
+# --------------------------------------------------------------------------------------------------
+    def _normalize_style(self, p_name: str, p_value: object) -> object:
+        """
+        Normalize one visual option or plane field before changing its binding.
+        """
+
+        # 1. Resolve optional native specifications and local file references.
+        if p_value is None and (p_name in self._optional_styles or p_name.endswith('image')):
+            return None
+        if p_name.endswith('image'):
+            if isinstance(p_value, (str, os.PathLike)):
+                path = os.fspath(p_value)
+                if isinstance(path, str) and path and '\x00' not in path and '://' not in path:
+                    return path
+        elif p_name in ('marker_edge_color', 'marker_fill_color'):
+            from matplotlib.colors import to_rgba
+
+            try:
+                color = to_rgba(p_value)
+                if all(isfinite(channel) for channel in color):
+                    return color
+            except (TypeError, ValueError):
+                pass
+        elif p_name == 'marker_shape':
+            from matplotlib.markers import MarkerStyle
+
+            if isinstance(p_value, str) and p_value in MarkerStyle.markers:
+                if p_value not in ('', ' ', 'None', 'none'):
+                    return p_value
+
+        # 2. Check discrete choices and numeric boundaries.
+        elif p_name in self._style_choices:
+            if isinstance(p_value, str):
+                value = p_value.lower() if p_name == 'orientation' else p_value
+                if value in self._style_choices[p_name]:
+                    return value
+        elif p_name in ('enabled', 'show_background', 'show_foreground', 'temporal_fading'):
+            if isinstance(p_value, bool):
+                return p_value
+        elif p_name == 'resolution':
+            if isinstance(p_value, Integral) and not isinstance(p_value, bool):
+                if 1 <= p_value <= 256:
+                    return int(p_value)
+        elif self._is_finite_number(p_value=p_value):
+            if (
+                p_name == 'position'
+                or (p_name.endswith('alpha') and 0 <= p_value <= 1)
+                or (p_name == 'foreground_size' and 0 < p_value <= 1)
+                or (p_name == 'foreground_margin' and 0 <= p_value < 0.5)
+                or (p_name == 'marker_size' and p_value > 0)
+                or (p_name == 'marker_edge_width' and p_value >= 0)
+            ):
+                return float(p_value)
+        raise ParamError(f'Invalid value for {p_name}: {p_value!r}')
+
+
+# --------------------------------------------------------------------------------------------------
+    def _normalize_planes(self, p_value: object, p_restore: bool = False) -> list[dict]:
+        """
+        Validate independent plane records and recover saved fields individually.
+        """
+
+        # 1. Build new records before replacing the current settings.
+        if p_value is None and not p_restore:
+            return [self._plane_defaults.copy() for _ in range(6)]
+        if not isinstance(p_value, (list, tuple)) or (len(p_value) != 6 and not p_restore):
+            raise ParamError('Expected six image plane records')
+        baseline = self.view_3d_image_planes if p_restore else [self._plane_defaults] * 6
+        planes = [plane.copy() for plane in baseline]
+        for plane, record in zip(planes, p_value):
+            if not isinstance(record, dict):
+                if p_restore:
+                    continue
+                raise ParamError('Expected an image plane record')
+            for name, value in record.items():
+                try:
+                    if name not in self._plane_defaults:
+                        raise ParamError(f'Unknown plane field: {name}')
+                    plane[name] = self._normalize_style(p_name=name, p_value=value)
+                except ParamError:
+                    if not p_restore:
+                        raise
+        return planes
 
 
 # --------------------------------------------------------------------------------------------------
@@ -438,7 +665,12 @@ class PlotSettings(KWArgs):
         for name in self._editable_options:
             if name in saved:
                 try:
-                    self._set_option(p_name=name, p_value=saved[name])
+                    if name == 'view_3d_image_planes':
+                        self.view_3d_image_planes = self._normalize_planes(
+                            p_value=saved[name], p_restore=True
+                        )
+                    else:
+                        self._set_option(p_name=name, p_value=saved[name])
                 except (ParamError, OverflowError):
                     continue
 
@@ -635,6 +867,28 @@ class PlotSettings(KWArgs):
             p_start_paused=self.start_paused,
             p_step_size=self.step_size,
             p_wait_at_end=self.wait_at_end,
+            p_background_image=self.background_image,
+            p_show_background=self.show_background,
+            p_background_alpha=self.background_alpha,
+            p_background_fit=self.background_fit,
+            p_background_interpolation=self.background_interpolation,
+            p_foreground_image=self.foreground_image,
+            p_show_foreground=self.show_foreground,
+            p_foreground_alpha=self.foreground_alpha,
+            p_foreground_size=self.foreground_size,
+            p_foreground_position=self.foreground_position,
+            p_foreground_margin=self.foreground_margin,
+            p_3d_image_planes=self.view_3d_image_planes,
+            p_3d_depthshade_minalpha=self.view_3d_depthshade_minalpha,
+            p_temporal_fading=self.temporal_fading,
+            p_fading_min_alpha=self.fading_min_alpha,
+            p_fading_curve=self.fading_curve,
+            p_marker_shape=self.marker_shape,
+            p_marker_size=self.marker_size,
+            p_marker_alpha=self.marker_alpha,
+            p_marker_edge_color=self.marker_edge_color,
+            p_marker_edge_width=self.marker_edge_width,
+            p_marker_fill_color=self.marker_fill_color,
             **self.kwargs,
         )
 
@@ -1098,8 +1352,14 @@ class Plottable:
         # 3. Advance each axes once and render in the established draw/flush order.
         for axes, owner in figure._mlpro_axes.items():
             axes_settings = owner.get_plot_settings()
-            if axes_settings.view_3d_depthshade is not None:
-                owner._apply_depthshade(p_axes=axes, p_value=axes_settings.view_3d_depthshade)
+            if (
+                axes_settings.view_3d_depthshade is not None
+                or axes_settings.view_3d_depthshade_minalpha is not None
+            ):
+                owner._apply_depthshade(
+                    p_axes=axes, p_value=axes_settings.view_3d_depthshade,
+                    p_floor=axes_settings.view_3d_depthshade_minalpha,
+                )
 
             if axes.name == '3d' and axes_settings.view_3d_auto_rotate:
                 azim = axes_settings.view_3d_auto_rotate_azim
@@ -1266,10 +1526,67 @@ class Plottable:
             previous = old_owners.get(axes)
             if previous is not plot:
                 plot._apply_axes_settings()
+                if axes.name == '3d':
+                    plot._sync_image_planes()
                 if previous is not None:
                     for artist_plot, (_, bound_axes) in bindings.items():
                         if bound_axes is axes:
                             artist_plot._on_plot_option_changed(p_name='dark_mode')
+        for axes in old_owners.keys() - owners.keys():
+            if hasattr(axes, '_mlpro_image_planes'):
+                from ._images import sync_planes
+
+                sync_planes(p_axes=axes, p_settings=None)
+        self._sync_canvas_images(p_figure=p_figure)
+        refresh_targets = getattr(p_figure.canvas, '_mlpro_refresh_targets', None)
+        if refresh_targets is not None:
+            refresh_targets()
+
+
+# --------------------------------------------------------------------------------------------------
+    @staticmethod
+    def _sync_canvas_images(p_figure: Figure, p_changed: str | None = None) -> None:
+        """
+        Reconcile optional images from the currently bound figure host.
+        """
+
+        # 1. Keep plotting dependencies lazy when no image is configured.
+        settings = p_figure._mlpro_settings
+        if hasattr(p_figure, '_mlpro_canvas_images') or (
+            settings is not None and (settings.background_image or settings.foreground_image)
+        ):
+            from ._images import sync_canvas
+
+            sync_canvas(p_figure=p_figure, p_settings=settings, p_changed=p_changed)
+
+
+# --------------------------------------------------------------------------------------------------
+    def _sync_image_planes(self, p_retry: bool = False) -> None:
+        """
+        Update the current axes owner's planes and track native limit changes.
+        """
+
+        # 1. Start limit tracking only when a plane has been enabled.
+        settings = self._plot_settings
+        axes = settings.axes
+        if not hasattr(axes, '_mlpro_image_planes') and not any(
+            plane['enabled'] for plane in settings.view_3d_image_planes
+        ):
+            return
+        from ._images import sync_planes
+
+        if not hasattr(axes, '_mlpro_image_planes'):
+            figure = self._figure
+
+            def update_planes(_axes):
+                owner = figure._mlpro_axes.get(_axes)
+                if owner is not None:
+                    owner._sync_image_planes()
+
+            for event in ('xlim_changed', 'ylim_changed', 'zlim_changed'):
+                axes.callbacks.connect(event, update_planes)
+        sync_planes(p_axes=axes, p_settings=settings, p_retry=p_retry)
+
 
 
 # --------------------------------------------------------------------------------------------------
@@ -1406,13 +1723,21 @@ class Plottable:
                 p_name is None and settings.view_3d_box_aspect is not None
             ):
                 axes.set_box_aspect(aspect=settings.view_3d_box_aspect)
-            if p_name == 'view_3d_depthshade':
-                self._apply_depthshade(p_axes=axes, p_value=settings.view_3d_depthshade)
+            if p_name in (None, 'view_3d_depthshade', 'view_3d_depthshade_minalpha'):
+                self._apply_depthshade(
+                    p_axes=axes, p_value=settings.view_3d_depthshade,
+                    p_floor=settings.view_3d_depthshade_minalpha,
+                )
+            if p_name == 'view_3d_image_planes':
+                self._sync_image_planes()
+
 
 
 # --------------------------------------------------------------------------------------------------
     @staticmethod
-    def _apply_depthshade(p_axes: Axes, p_value: bool | None) -> None:
+    def _apply_depthshade(
+        p_axes: Axes, p_value: bool | None, p_floor: float | None = None
+    ) -> None:
         """
         Apply a depth-shading override to artists with native support.
 
@@ -1422,13 +1747,23 @@ class Plottable:
             Three-dimensional axes hosting the artists.
         p_value : bool or None
             Override or None to restore each artist's setting.
+        p_floor : float or None, optional
+            Minimum opacity for native scatter with a known baseline.
         """
 
         # 1. Keep the artist's original choice when the override is first applied.
         for artist in p_axes.collections:
             if not hasattr(artist, 'set_depthshade'):
                 continue
-            if p_value is None:
+            baseline = getattr(artist, '_mlpro_native_depth_floor', None)
+            if baseline is not None:
+                shading = False if p_value is None else p_value
+                floor = p_floor if shading and p_floor is not None else baseline
+                state = shading, floor
+                if getattr(artist, '_mlpro_applied_depth', None) != state:
+                    artist.set_depthshade(shading, depthshade_minalpha=floor)
+                    artist._mlpro_applied_depth = state
+            elif p_value is None:
                 if hasattr(artist, '_mlpro_depthshade'):
                     artist.set_depthshade(artist._mlpro_depthshade)
                     del artist._mlpro_depthshade
@@ -1454,6 +1789,7 @@ class Plottable:
 
         # 1. Update the shared configuration before touching figures.
         settings = self._plot_settings
+        previous_planes = settings.view_3d_image_planes
         settings._set_option(p_name=p_name, p_value=p_value)
         settings._save_option(p_name=p_name)
         figures = {plot._figure for plot in settings._registered_obj}
@@ -1475,12 +1811,17 @@ class Plottable:
             if figure._mlpro_settings is settings:
                 if p_name == 'dark_mode':
                     figure.set_facecolor('black' if settings.dark_mode else 'white')
+                elif 'background' in p_name or 'foreground' in p_name:
+                    self._sync_canvas_images(p_figure=figure, p_changed=p_name)
                 elif p_name == 'force_fg':
                     self._plot_backend.set_foreground(p_figure=figure, p_enabled=settings.force_fg)
 
             for owner in figure._mlpro_axes.values():
                 if owner.get_plot_settings() is settings:
-                    owner._apply_axes_settings(p_name=p_name)
+                    if p_name == 'view_3d_image_planes' and previous_planes == p_value:
+                        owner._sync_image_planes(p_retry=True)
+                    else:
+                        owner._apply_axes_settings(p_name=p_name)
 
             for plot in figure._mlpro_plots:
                 plot_settings = plot.get_plot_settings()

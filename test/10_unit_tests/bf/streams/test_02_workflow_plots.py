@@ -8,10 +8,11 @@
 # -- 2026-12-07  1.0.0     DA       Verify live plotting and Qt workflow interaction
 # -- 2026-12-08  1.1.0     DA       Verify native toolbar, settings restore and suppressed redraws
 # --                                - Verify final redraw of tasks, master and helpers
+# -- 2026-12-09  1.2.0     DA       Verify native 3D stream fading and marker restoration
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 1.1.0 (2026-12-08)
+Ver. 1.2.0 (2026-12-09)
 
 Verify plot ownership, automatic refresh and native Qt workflow interaction.
 """
@@ -704,3 +705,63 @@ def test_visual_instance_pacing(qt_demo, monkeypatch, report_summary):
     assert not workflow._pace_instances(p_count=1)
     report_summary('Visual IPS pacing', '100 IPS, simulated clock',
                    'batch spacing, unlimited mode and cancellation verified')
+
+
+# --------------------------------------------------------------------------------------------------
+def test_3d_observation_fading_reuses_scatter(qt_demo, report_summary):
+    """
+    Rank visible observations across append, removal and retention.
+    """
+
+    # 1. Drive the ordinary plotting entry point with deterministic example observations.
+    import math
+
+    import numpy as np
+
+    workflow = qt_demo.get_workflow()
+    settings = workflow.get_plot_settings()
+    settings.step_rate = 100
+    settings.data_horizon = 3
+    settings.temporal_fading = True
+    settings.marker_shape = 'o'
+    settings.marker_alpha = 0.5
+    observations = [next(qt_demo._iterator) for _ in range(5)]
+    first = observations[0]
+    workflow.update_plot(p_instances={first.id: ('+', first)})
+    line = workflow._plot_3d_plot
+    scatter = workflow._plot_fading_scatter
+    assert scatter is not None
+    assert not line.get_visible()
+    assert np.allclose(scatter.get_facecolors()[:, 3], [0.5])
+    workflow.update_plot(p_instances={item.id: ('+', item) for item in observations[1:4]})
+    assert workflow._plot_fading_scatter is scatter
+    assert workflow._plot_inst_ids == [item.id for item in observations[1:4]]
+    workflow._figure.canvas.draw()
+    assert np.allclose(np.sort(scatter.get_facecolors()[:, 3]), [0.05, 0.275, 0.5])
+
+    # 2. Remove an interior observation and add one at the end of the retained order.
+    workflow._edit_plot_option(p_name='fading_curve', p_value='exponential')
+    middle, newest = observations[2], observations[4]
+    workflow.update_plot(p_instances={middle.id: ('-', middle), newest.id: ('+', newest)})
+    assert workflow._plot_inst_ids == [observations[i].id for i in (1, 3, 4)]
+    weight = (math.exp(-2) - math.exp(-4)) / (1 - math.exp(-4))
+    workflow._figure.canvas.draw()
+    assert np.allclose(np.sort(scatter.get_facecolors()[:, 3]), [0.05, 0.05 + 0.45 * weight, 0.5])
+
+    # 3. Apply and remove depth settings, then recover the original line and limits.
+    axes = settings.axes
+    limits = axes.get_xlim3d(), axes.get_ylim3d(), axes.get_zlim3d()
+    workflow._edit_plot_option(p_name='view_3d_depthshade_minalpha', p_value=0.75)
+    assert not scatter.get_depthshade()
+    workflow._edit_plot_option(p_name='view_3d_depthshade', p_value=True)
+    assert scatter.get_depthshade()
+    workflow._edit_plot_option(p_name='view_3d_depthshade_minalpha', p_value=None)
+    workflow._edit_plot_option(p_name='temporal_fading', p_value=False)
+    assert workflow._plot_3d_plot is line and line.get_visible()
+    assert scatter not in axes.collections
+    assert limits == (axes.get_xlim3d(), axes.get_ylim3d(), axes.get_zlim3d())
+    workflow._edit_plot_option(p_name='marker_shape', p_value=None)
+    workflow._edit_plot_option(p_name='marker_alpha', p_value=None)
+    assert line.get_marker() == '+' and line.get_alpha() is None
+    report_summary('3D stream fading', 'Singleton, retention, removal and two curves',
+                   'Native scatter reused and original marker restored')
