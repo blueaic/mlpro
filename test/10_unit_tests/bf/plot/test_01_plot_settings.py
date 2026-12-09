@@ -482,12 +482,12 @@ def test_image_style_validation_and_copy(tmp_path, report_summary):
     copied = settings.copy()
     copied.view_3d_image_planes[0]['resolution'] = 1
     assert settings.view_3d_image_planes[0]['resolution'] == 100
-    records = [{'resolution': 1}, {'resolution': 5000}, {}, {}, {}, {}]
+    records = [{'resolution': 1}, {'resolution': 1000}, {}, {}, {}, {}]
     settings._set_option(p_name='view_3d_image_planes', p_value=records)
     assert [plane['resolution'] for plane in settings.view_3d_image_planes] == [
-        1, 5000, 100, 100, 100, 100,
+        1, 1000, 100, 100, 100, 100,
     ]
-    for invalid in (0, 5001, 1.5, True):
+    for invalid in (0, 1001, 1.5, True):
         with pytest.raises(ParamError):
             settings._set_option(
                 p_name='view_3d_image_planes', p_value=[{'resolution': invalid}, *records[1:]]
@@ -506,6 +506,11 @@ def test_image_style_validation_and_copy(tmp_path, report_summary):
     assert recovered[0]['alpha'] == 1
     assert recovered[0]['position'] == 1
     assert recovered[1]['orientation'] == 'yz'
+    recovered = settings._normalize_planes(
+        p_value=[{'resolution': 5000}, {'resolution': 750}], p_restore=True
+    )
+    assert recovered[0]['resolution'] == 1
+    assert recovered[1]['resolution'] == 750
     report_summary('Style validation', '6 slots and a local image', 'Atomic and independent')
 
 
@@ -575,10 +580,10 @@ def test_canvas_images_and_plane_surfaces(tmp_path, report_summary):
     assert all(np.allclose(artist.get_facecolors()[:, 3], 127 / 255)
                for artist in axes.collections)
     slender = tmp_path / 'slender.png'
-    imsave(slender, np.repeat(data[:1, :1], 5000, axis=1))
-    settings.view_3d_image_planes[0].update(image=str(slender), resolution=5000)
+    imsave(slender, np.repeat(data[:1, :1], 1000, axis=1))
+    settings.view_3d_image_planes[0].update(image=str(slender), resolution=1000)
     sync_planes(p_axes=axes, p_settings=settings)
-    assert len(axes._mlpro_image_planes[2][0][1].get_facecolors()) == 5000
+    assert len(axes._mlpro_image_planes[2][0][1].get_facecolors()) == 1000
     settings.view_3d_image_planes[0]['position'] = 4
     sync_planes(p_axes=axes, p_settings=settings)
     assert len(axes.collections) == 5
@@ -611,7 +616,8 @@ def test_native_settings_button_and_groups(qt_plot, report_summary):
     groups = {widget.text(): widget for widget in dialog.findChildren(QtWidgets.QToolButton)}
     assert groups['Appearance'].isChecked()
     assert groups['Refresh and stream pacing'].isChecked()
-    assert not groups['3D plane images'].isChecked()
+    assert not groups['3D Plane Images'].isChecked()
+    assert not groups['3D Camera and Depth Shading'].isChecked()
     assert not groups['Plane 6'].isChecked()
     assert dialog.findChild(QtWidgets.QScrollArea).widgetResizable()
     assert groups['Plane 6'].toolTip()
@@ -752,7 +758,7 @@ def test_qt_hover_displays_native_tooltips(qt_plot, monkeypatch, tmp_path, repor
     scroll = dialog.findChild(QtWidgets.QScrollArea)
     groups = {widget.text(): widget for widget in dialog.findChildren(QtWidgets.QToolButton)}
     groups['Background image'].click()
-    groups['3D plane images'].click()
+    groups['3D Plane Images'].click()
     groups['Plane 1'].click()
     dialog.move(20, 20)
     # Offscreen Qt can route a test pointer move to either overlapping top-level window.
@@ -774,6 +780,24 @@ def test_qt_hover_displays_native_tooltips(qt_plot, monkeypatch, tmp_path, repor
         widget = dialog.findChild(QtWidgets.QWidget, name)
         scroll_to(widget)
         hover(widget)
+    resolution = dialog.findChild(QtWidgets.QLineEdit, 'plane_0_resolution')
+    label = dialog.findChild(QtWidgets.QLabel, 'plane_0_resolution_label')
+    status = dialog.findChild(QtWidgets.QLabel, 'mlpro-settings-status')
+    settings = qt_plot.get_plot_settings()
+    assert label.text() == 'Resolution (1-1000)'
+    assert 'longest raster edge' in resolution.toolTip()
+    for text, expected, message in (
+        ('1', 1, ''), ('1000', 1000, ''), ('0', 1, 'adjusted from 0 to 1'),
+        ('1001', 1000, 'adjusted from 1001 to 1000'),
+        ('27.5', 1000, 'whole number'), ('bad', 1000, 'whole number'),
+    ):
+        resolution.setText(text)
+        resolution.editingFinished.emit()
+        assert resolution.text() == str(expected)
+        assert settings.view_3d_image_planes[0]['resolution'] == expected
+        assert settings.view_3d_image_planes[1]['resolution'] == 100
+        assert message in status.text() if message else not status.text()
+
     # 2. Browse and clear the reference without changing the existing visibility switch.
     settings = qt_plot.get_plot_settings()
     image = str(tmp_path / 'chosen.png')

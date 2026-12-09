@@ -11,7 +11,8 @@ Stream tasks and instance flow
 ------------------------------
 
 Visible 3D observation age follows append order after each packet's admission, removals and
-retention. The newest retained observation uses full marker opacity. See :ref:`DataPlotting`
+retention. One native scatter artist displays base 3D observations. The newest retained
+observation uses full marker opacity, and native depth shading is independent of age fading. See :ref:`DataPlotting`
 for optional age fading and marker styles.
 
 A **StreamTask** is the basic DSP processing unit. It receives an ``InstDict`` whose entries combine an instance id, an instance type, and the corresponding Instance object:

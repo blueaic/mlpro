@@ -226,7 +226,7 @@ class PlotSettings(KWArgs):
         Top, middle or bottom combined with left, center or right. Defaults to 'bottom-right'.
     p_3d_image_planes : sequence of dict or None, optional
         Six ordered plane settings. None initializes six disabled slots. Resolution is
-        1 to 5000 cells on the longest raster edge, and defaults to 100.
+        1 to 1000 cells on the longest raster edge, and defaults to 100.
     p_3d_depthshade_minalpha : float or None, optional
         Native opacity floor from zero to one where the artist's baseline can be restored.
     p_temporal_fading : bool, optional
@@ -255,6 +255,7 @@ class PlotSettings(KWArgs):
 
     C_VALID_VIEWS = [C_VIEW_2D, C_VIEW_3D, C_VIEW_ND]
 
+    _plane_resolution_bounds = (1, 1000)
     _plane_defaults = {
         'enabled': False, 'image': None, 'orientation': 'xy', 'position': 0.0,
         'alpha': 1.0, 'fit': 'stretch', 'resolution': 100,
@@ -592,7 +593,8 @@ class PlotSettings(KWArgs):
                 return p_value
         elif p_name == 'resolution':
             if isinstance(p_value, Integral) and not isinstance(p_value, bool):
-                if 1 <= p_value <= 5000:
+                lower, upper = self._plane_resolution_bounds
+                if lower <= p_value <= upper:
                     return int(p_value)
         elif self._is_finite_number(p_value=p_value):
             if (

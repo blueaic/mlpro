@@ -104,7 +104,7 @@
 # -- 2026-12-07  3.7.0     DA       Add stream control instances, packet stepping and end of stream
 # --                                - handling
 # -- 2026-12-08  3.8.0     DA       Handle immutable controls and service Qt between packets
-# -- 2026-12-09  3.9.0     DA       Style stream markers and fade retained 3D observations
+# -- 2026-12-09  3.9.0     DA       Style stream markers using one native 3D scatter
 # --                                - Redraw pending plots at natural exhaustion
 # --------------------------------------------------------------------------------------------------
 
@@ -1425,7 +1425,6 @@ class StreamTask(Task):
         Task._init_plot_3d(self, p_figure=p_figure, p_settings=p_settings)
 
         self._plot_3d_plot = None
-        self._plot_fading_scatter = None
         self._plot_feature_ids = []
         self._plot_inst_ids = []
         self._plot_3d_xdata = []
@@ -1617,31 +1616,29 @@ class StreamTask(Task):
             Changed live option.
         """
 
-        # 1. Retain the current data and apply only the changed presentation setting.
-        if p_name == 'dark_mode':
-            for name in ('_plot_2d_plot', '_plot_3d_plot'):
-                artist = getattr(self, name, None)
-                if artist is not None and artist.axes is self._plot_settings.axes:
-                    artist.set_color(self._stream_marker_color())
-        elif p_name == 'plot_horizon' and self._plot_settings.view == PlotSettings.C_VIEW_ND:
+        # 1. Update existing data artists without changing their capabilities.
+        settings = self._plot_settings
+        if p_name == 'plot_horizon' and settings.view == PlotSettings.C_VIEW_ND:
             self._apply_nd_horizon()
-        if p_name == 'dark_mode' or p_name.startswith(('marker_', 'fading_', 'temporal_')):
-            for artist in (
-                getattr(self, '_plot_2d_plot', None), getattr(self, '_plot_3d_plot', None)
-            ):
-                if artist is not None and artist.axes is self._plot_settings.axes:
-                    self._style_stream_markers(p_artist=artist)
+        elif p_name == 'dark_mode' or p_name.startswith(('marker_', 'fading_', 'temporal_')):
+            line = getattr(self, '_plot_2d_plot', None)
+            scatter = getattr(self, '_plot_3d_plot', None)
+            if line is not None and line.axes is settings.axes:
+                if p_name == 'dark_mode':
+                    line.set_color(self._stream_marker_color())
+                self._style_stream_markers(p_artist=line)
+            if scatter is not None and scatter.axes is settings.axes:
+                self._style_3d_markers()
 
 
 # --------------------------------------------------------------------------------------------------
     def _style_stream_markers(self, p_artist) -> None:
         """
-        Apply styles to retained observation markers and reconcile the native fade artist.
+        Apply and restore the style of the native 2D marker line.
         """
 
         # 1. Restore the original marker style when overrides stop.
         settings = self._plot_settings
-        fading = settings.view == PlotSettings.C_VIEW_3D and settings.temporal_fading
         styled = any(getattr(settings, name) is not None for name in settings._optional_styles[1:])
         if styled or hasattr(p_artist, '_mlpro_marker_baseline'):
             from matplotlib.markers import MarkerStyle
@@ -1667,61 +1664,49 @@ class StreamTask(Task):
             )
             if not styled:
                 del p_artist._mlpro_marker_baseline
-        if settings.view != PlotSettings.C_VIEW_3D:
-            return
 
-        # 2. Show the original line whenever 3D fading is disabled.
-        scatter = self._plot_fading_scatter
-        if not fading:
-            if scatter is not None:
-                scatter.remove()
-                self._plot_fading_scatter = None
-                p_artist.set_visible(True)
-            return
 
-        # 3. Reuse one scatter and multiply source opacity by visible observation age.
+# --------------------------------------------------------------------------------------------------
+    def _style_3d_markers(self) -> None:
+        """
+        Apply semantic marker colors and optional age weights to the existing scatter.
+        """
+
+        # 1. Resolve the default plus marker and native line marker dimensions.
         import numpy as np
         from matplotlib import rcParams
         from matplotlib.colors import to_rgba
         from matplotlib.markers import MarkerStyle
 
-        x, y, z = p_artist.get_data_3d()
-        if scatter is None:
-            scatter = settings.axes.scatter([], [], [], depthshade=False)
-            scatter._mlpro_native_depth_floor = rcParams['axes3d.depthshade_minalpha']
-            self._plot_fading_scatter = scatter
-            p_artist.set_visible(False)
-        scatter.set_offsets(np.column_stack((x, y)))
-        scatter.set_3d_properties(z, 'z')
-        marker = MarkerStyle(p_artist.get_marker())
+        settings = self._plot_settings
+        scatter = self._plot_3d_plot
+        marker = MarkerStyle(settings.marker_shape or '+')
         scatter.set_paths([marker.get_path().transformed(marker.get_transform())])
-        scatter.set_sizes([p_artist.get_markersize() ** 2])
-        scatter.set_linewidths([p_artist.get_markeredgewidth()])
-        count = len(x)
-        age = np.arange(count - 1, -1, -1) / max(1, count - 1)
-        if settings.fading_curve == 'linear':
-            weights = 1 - age
-        else:
-            endpoint = np.exp(-4)
-            weights = (np.exp(-4 * age) - endpoint) / (1 - endpoint)
-        weights = settings.fading_min_alpha + (1 - settings.fading_min_alpha) * weights
-        opacity = p_artist.get_alpha()
+        scatter.set_sizes([(settings.marker_size or 4) ** 2])
+        width = settings.marker_edge_width
+        scatter.set_linewidths([rcParams['lines.markeredgewidth'] if width is None else width])
+        color = self._stream_marker_color()
+        opacity = settings.marker_alpha
+        edge = to_rgba(settings.marker_edge_color or color, alpha=opacity)
+        face = to_rgba(settings.marker_fill_color or color, alpha=opacity)
 
-        def fade_color(p_color):
-            rgba = np.tile(to_rgba(p_color, alpha=opacity), (count, 1))
-            rgba[:, 3] *= weights
-            return rgba
+        # 2. Multiply point opacity by retained age only when fading is enabled.
+        if settings.temporal_fading and len(self._plot_inst_ids) > 1:
+            age = np.linspace(1., 0., num=len(self._plot_inst_ids))
+            end = np.exp(-4)
+            weight = 1 - age if settings.fading_curve == 'linear' else (
+                (np.exp(-4 * age) - end) / (1 - end)
+            )
+            weight = settings.fading_min_alpha + (1 - settings.fading_min_alpha) * weight
 
-        edge = fade_color(p_artist.get_markeredgecolor())
-        scatter.set_facecolors(fade_color(p_artist.get_markerfacecolor()) if marker.is_filled()
-                               else edge)
-        scatter.set_edgecolors(edge)
-        owner = self._figure._mlpro_axes[settings.axes].get_plot_settings()
-        self._apply_depthshade(
-            p_axes=settings.axes, p_value=owner.view_3d_depthshade,
-            p_floor=owner.view_3d_depthshade_minalpha,
-        )
+            def faded(p_color):
+                rgba = np.tile(p_color, (len(weight), 1))
+                rgba[:, 3] *= weight
+                return rgba
 
+            edge, face = faded(edge), faded(face)
+        scatter.set_facecolors(face if marker.is_filled() else edge)
+        scatter.set_edgecolors(edge if marker.is_filled() else 'face')
 
 
 # --------------------------------------------------------------------------------------------------
@@ -2039,33 +2024,30 @@ class StreamTask(Task):
                 self._plot_3d_ydata = self._plot_3d_ydata[num_del:]
                 self._plot_3d_zdata = self._plot_3d_zdata[num_del:]
 
-        # 5. Create the marker line once and update its coordinates in place.
+        # 5. Create one scatter and update retained coordinates through the native API.
         if self._plot_3d_plot is None:
+            from matplotlib import rcParams
+
             inst_ref = next(iter(p_instances.values()))[1]
             feature_dim = inst_ref.get_feature_data().get_related_set().get_dims()
             p_settings.axes.set_xlabel(feature_dim[self._plot_feature_ids[0]].get_name_short())
             p_settings.axes.set_ylabel(feature_dim[self._plot_feature_ids[1]].get_name_short())
             p_settings.axes.set_zlabel(feature_dim[self._plot_feature_ids[2]].get_name_short())
-            (self._plot_3d_plot,) = p_settings.axes.plot(
-                self._plot_3d_xdata,
-                self._plot_3d_ydata,
-                self._plot_3d_zdata,
-                marker='+',
-                color=self._stream_marker_color(),
-                linestyle='',
-                markersize=4,
+            self._plot_3d_plot = p_settings.axes.scatter([], [], [], depthshade=False)
+            self._plot_3d_plot._mlpro_native_depth_floor = rcParams['axes3d.depthshade_minalpha']
+            owner = self._figure._mlpro_axes[p_settings.axes].get_plot_settings()
+            self._apply_depthshade(
+                p_axes=p_settings.axes, p_value=owner.view_3d_depthshade,
+                p_floor=owner.view_3d_depthshade_minalpha,
             )
-        else:
-            self._plot_3d_plot.set_data_3d(
-                self._plot_3d_xdata, self._plot_3d_ydata, self._plot_3d_zdata
-            )
-            if self.color is not None and self.color != self._plot_3d_plot.get_color():
-                self._plot_3d_plot.set_color(self.color)
+        import numpy as np
 
-        self._style_stream_markers(p_artist=self._plot_3d_plot)
+        self._plot_3d_plot.set_offsets(np.column_stack((self._plot_3d_xdata, self._plot_3d_ydata)))
+        self._plot_3d_plot.set_3d_properties(self._plot_3d_zdata, 'z')
+        self._style_3d_markers()
 
-        # 6 Update of ax limits
-        if self._update_ax_limits:
+        # 6. Keep the current limits when all observations have been removed.
+        if self._update_ax_limits and self._plot_inst_ids:
             if self._recalc_ax_limits:
                 self._plot_3d_xmin = min(self._plot_3d_xdata)
                 self._plot_3d_xmax = max(self._plot_3d_xdata)
@@ -2238,9 +2220,6 @@ class StreamTask(Task):
         """
 
         # 1. Leave all other artists and the camera on the shared axes.
-        if self._plot_fading_scatter is not None:
-            self._plot_fading_scatter.remove()
-            self._plot_fading_scatter = None
         if self._plot_3d_plot is not None:
             self._plot_3d_plot.remove()
             self._plot_3d_plot = None

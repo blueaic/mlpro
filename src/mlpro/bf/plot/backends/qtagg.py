@@ -11,7 +11,7 @@
 # -- 2026-12-07  0.4.0     DA       Add Qt workflow controls and a live plot settings editor
 # -- 2026-12-08  0.5.0     DA       Synchronize native stream actions and editors
 # -- 2026-12-09  0.6.0     DA       Add toolbar access and grouped live plot settings
-# --                                - Add visual marker choices and contextual hover help
+# --                                - Add visual markers, contextual help and resolution feedback
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -274,6 +274,11 @@ class PlotBackendqtagg(PlotBackend):
         )
         button = QtWidgets.QToolButton(toolbar)
         button.setText('☰')
+        button.setFixedSize(button.sizeHint())
+        font = button.font()
+        font.setPointSizeF(font.pointSizeF() + 2)
+        font.setBold(True)
+        button.setFont(font)
         button.setObjectName('mlpro-plot-settings-button')
         button.setToolTip('Plot settings')
         canvas._mlpro_settings_actions = toolbar.addWidget(spacer), toolbar.addWidget(button)
@@ -368,6 +373,7 @@ class PlotBackendqtagg(PlotBackend):
         root.addWidget(scroll)
         status = QtWidgets.QLabel(dialog)
         status.setWordWrap(True)
+        status.setObjectName('mlpro-settings-status')
         root.addWidget(status)
         buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Close)
         buttons.button(QtWidgets.QDialogButtonBox.StandardButton.Close).setToolTip(
@@ -513,51 +519,117 @@ class PlotBackendqtagg(PlotBackend):
                     p_status.setText('An image could not be loaded. Check the local path.')
 
         tooltips = {
-            'dark_mode': 'Use a dark canvas and adapt the default plot colors.',
+            'dark_mode': (
+                'Use a dark canvas and higher-contrast default colors. Explicit colors are '
+                'retained.'
+            ),
             'show_axes': 'Show axis lines, labels and ticks independently of the grids.',
             'show_grids': 'Show grid lines without changing axis decorations.',
-            'show_legend': 'Show an existing legend.',
-            'force_fg': 'Keep this figure above other windows.',
-            'max_fps': 'Cap automatic drawing in frames per second. Zero removes the cap.',
-            'max_instances_per_sec': 'Cap incoming instances per second. Zero removes the cap.',
-            'step_rate': 'Draw after this many plot updates, subject to the refresh ceiling.',
-            'plot_horizon': 'Show this many retained observations. Zero shows all retained data.',
-            'step_size': 'Advance this many complete workflow packets per Step Forward.',
+            'show_legend': 'Show the legend. Hidden legends retain their entries.',
+            'force_fg': 'Keep the figure above other windows while monitoring the stream.',
+            'max_fps': (
+                'Cap redraws in frames per second. Zero disables the cap. Lower it to save '
+                'rendering time.'
+            ),
+            'max_instances_per_sec': (
+                'Cap input in instances per second. Zero disables pacing. Lower it for live '
+                'inspection.'
+            ),
+            'step_rate': 'Draw every N plot updates. The frame-rate cap still applies.',
+            'plot_horizon': (
+                'Show this many retained observations. Zero or a negative integer shows '
+                'all retained data.'
+            ),
+            'step_size': (
+                'Advance this many complete packets per step. One packet can hold several '
+                'observations.'
+            ),
             'wait_at_end': 'Keep the plot open for inspection after natural exhaustion.',
-            'view_3d_projection': 'Choose perspective or orthographic camera projection.',
-            'view_3d_focal_length': 'Set a positive focal length for the perspective camera.',
-            'view_3d_box_aspect': 'Set x, y and z proportions. Blank uses the native aspect.',
-            'view_3d_depthshade': 'Apply native depth shading. Native uses the artist setting.',
+            'view_3d_projection': (
+                'Perspective foreshortens distant objects. Orthographic preserves parallel '
+                'lines.'
+            ),
+            'view_3d_focal_length': (
+                'Adjust the perspective field of view. Larger values narrow the field. '
+                'Orthographic ignores it.'
+            ),
+            'view_3d_box_aspect': (
+                'Enter positive x, y and z display proportions separated by commas. '
+                'Blank uses the native aspect. Use equal ratios for a cubic box.'
+            ),
+            'view_3d_depthshade': (
+                'Use camera depth to shade points independently of temporal fading. '
+                'Native restores the artist baseline. Stream observations start unshaded.'
+            ),
             'view_3d_depthshade_minalpha': (
                 'Set the opacity floor from 0 to 1 while shading is enabled. Blank restores it.'
             ),
             'view_3d_auto_rotate': 'Advance the camera angles on every automatic draw.',
-            'show_background': 'Show the selected background behind the plot.',
-            'show_foreground': 'Show the selected watermark above the plot.',
-            'background_alpha': 'Multiply the background opacity by a factor from 0 to 1.',
-            'foreground_alpha': 'Multiply the watermark opacity by a factor from 0 to 1.',
-            'background_fit': 'Choose how the background fills or fits the drawable canvas.',
-            'background_interpolation': 'Choose nearest-neighbor or bilinear image sampling.',
+            'show_background': (
+                'Show the selected file behind the plot. The layer starts hidden and appears in '
+                'exports.'
+            ),
+            'show_foreground': (
+                'Show the selected file above the plot. The layer starts hidden and appears in '
+                'exports.'
+            ),
+            'background_alpha': (
+                'Multiply the image alpha. Zero hides the layer. One retains its original '
+                'opacity.'
+            ),
+            'foreground_alpha': (
+                'Multiply the watermark alpha. Lower it to keep underlying plot details '
+                'readable.'
+            ),
+            'background_fit': (
+                'Cover fills and may crop. Contain preserves the whole image. Stretch fills '
+                'without preserving proportions. Original uses one source pixel per canvas pixel.'
+            ),
+            'background_interpolation': (
+                'Nearest preserves crisp pixels. Bilinear smooths the image when resized and is '
+                'the default.'
+            ),
             'foreground_size': 'Set watermark width as a fraction of canvas width, above 0 to 1.',
-            'foreground_position': 'Anchor the watermark to a corner, side or canvas center.',
+            'foreground_position': (
+                'Anchor the watermark when the canvas resizes. The default is bottom right.'
+            ),
             'foreground_margin': (
                 'Inset anchored edges by a fraction of canvas width, 0 to below 0.5.'
             ),
             'enabled': 'Show the image at this plane position when it is inside the axes limits.',
-            'orientation': 'Choose which pair of data axes spans the image plane.',
-            'position': 'Set the location along the normal axis, in data units.',
-            'alpha': 'Multiply the plane opacity by a factor from 0 to 1.',
+            'orientation': 'Choose XY, XZ or YZ. The remaining axis controls the plane position.',
+            'position': (
+                'Set the normal-axis coordinate in data units. The plane hides outside the '
+                'current limits.'
+            ),
+            'alpha': 'Multiply image alpha. Lower opacity to view points behind the plane.',
             'fit': 'Stretch to fill the plane or contain it at its original aspect ratio.',
-            'resolution': 'Set 1 to 5000 cells on the longest raster edge. Default is 100.',
-            'temporal_fading': 'Fade older retained observations in this 3D plot.',
-            'fading_min_alpha': 'Set the oldest point opacity factor from 0 to 1.',
-            'fading_curve': 'Choose linear or exponential opacity falloff with visible age.',
+            'resolution': (
+                'Cells along the longest raster edge. Default is 100. More cells preserve '
+                'detail and can substantially slow redraws. Start low and increase as needed.'
+            ),
+            'temporal_fading': (
+                'Fade observations by relative age within retained history. The newest keeps '
+                'its full marker opacity and the oldest uses the configured multiplier. '
+                'Use this to see movement, evolving clusters or concept drift.'
+            ),
+            'fading_min_alpha': (
+                'Multiply the oldest retained observation opacity by this factor. Default is '
+                '0.1. Zero hides the oldest point and one keeps all ages equally opaque.'
+            ),
+            'fading_curve': (
+                'Linear changes opacity evenly with age and is the default. Exponential '
+                'emphasizes recent observations by fading them more quickly as they age.'
+            ),
             'marker_shape': 'Choose a marker symbol. Default preserves the semantic marker.',
-            'marker_size': 'Set marker size in points. Blank restores the native size.',
-            'marker_alpha': 'Set marker opacity from 0 to 1. Blank restores native opacity.',
+            'marker_size': 'Set marker size in typographic points. Blank restores the native size.',
+            'marker_alpha': (
+                'Set point opacity before age fading and depth shading. Blank restores native '
+                'opacity.'
+            ),
             'marker_edge_color': 'Choose the marker edge color. Default uses the semantic color.',
             'marker_edge_width': 'Set edge width in points. Blank restores the native width.',
-            'marker_fill_color': 'Choose the filled marker color. Default uses the semantic color.',
+            'marker_fill_color': 'Choose a filled symbol color. Default uses the semantic color.',
         }
 
         def row(p_name, p_label, p_field):
@@ -601,10 +673,27 @@ class PlotBackendqtagg(PlotBackend):
                     widget.setText(text)
 
                 def accept():
+                    nonlocal p_value
+                    resolution = p_name.endswith('_resolution')
                     try:
                         value = p_parse(widget.text().strip())
                     except ValueError:
-                        p_status.setText(f'Invalid value for {p_label}')
+                        if resolution:
+                            widget.setText(str(p_value))
+                            p_status.setText(
+                                'Enter a whole number. The previous resolution was kept.'
+                            )
+                        else:
+                            p_status.setText(f'Invalid value for {p_label}')
+                        return
+                    if resolution:
+                        lower, upper = settings._plane_resolution_bounds
+                        corrected = max(lower, min(upper, value))
+                        p_value = corrected
+                        widget.setText(str(corrected))
+                        p_write(corrected)
+                        if corrected != value:
+                            p_status.setText(f'Resolution adjusted from {value} to {corrected}.')
                     else:
                         p_write(value)
 
@@ -672,35 +761,35 @@ class PlotBackendqtagg(PlotBackend):
 
         layout = group(column, 'Refresh and stream pacing', True)
         if owns_figure:
-            option('max_fps', 'Maximum frames per second (0 = unlimited)', p_parse=float)
+            option('max_fps', 'Maximum FPS (≥0)', p_parse=float)
             if hasattr(p_plot, '_pace_instances'):
-                option('max_instances_per_sec', 'Maximum instances per second (0 = unlimited)',
+                option('max_instances_per_sec', 'Maximum IPS (≥0)',
                        p_parse=float)
-        option('step_rate', 'Draw every N updates', p_parse=int)
+        option('step_rate', 'Draw step (≥1)', p_parse=int)
         if settings.view == settings.C_VIEW_ND:
-            option('plot_horizon', 'Visible history (0 = all)', p_parse=int)
+            option('plot_horizon', 'Visible history', p_parse=int)
         if controls is not None and controls.settings is settings:
-            option('step_size', 'Packets per step', p_parse=int)
+            option('step_size', 'Packets per step (≥1)', p_parse=int)
             if not controls.exhausted:
                 option('wait_at_end', 'Wait at natural exhaustion')
 
         if owns_axes and axes.name == '3d':
-            layout = group(column, 'Camera and depth shading')
+            layout = group(column, '3D Camera and Depth Shading')
             option('view_3d_projection', 'Camera projection',
                    [('Perspective', 'persp'), ('Orthographic', 'ortho')])
-            option('view_3d_focal_length', 'Perspective focal length', p_parse=float)
-            option('view_3d_box_aspect', 'Box aspect (x, y, z; empty = native)',
+            option('view_3d_focal_length', 'Focal length (>0)', p_parse=float)
+            option('view_3d_box_aspect', 'Box aspect (>0 each)',
                    p_parse=lambda value: tuple(map(float, value.split(','))) if value else None)
             if any(hasattr(artist, 'set_depthshade') for artist in axes.collections):
                 option('view_3d_depthshade', 'Native depth shading',
                        [('Native', None), ('On', True), ('Off', False)])
             if any(getattr(artist, '_mlpro_native_depth_floor', None) is not None
                    for artist in axes.collections):
-                option('view_3d_depthshade_minalpha', 'Minimum opacity (0–1; empty = native)',
+                option('view_3d_depthshade_minalpha', 'Minimum opacity (0–1)',
                        p_parse=lambda value: float(value) if value else None)
             option('view_3d_auto_rotate', 'Auto-rotate camera on refresh')
             for name in ('azim', 'elev', 'roll'):
-                option(f'view_3d_auto_rotate_{name}', f'{name.title()} increment (° per refresh)',
+                option(f'view_3d_auto_rotate_{name}', f'{name.title()} increment',
                        p_parse=float)
 
         for layer in ('background', 'foreground') if owns_figure else ():
@@ -715,12 +804,12 @@ class PlotBackendqtagg(PlotBackend):
                 option('background_interpolation', 'Image interpolation',
                        choices(('nearest', 'bilinear')))
             else:
-                option('foreground_size', 'Width (fraction of canvas width)', p_parse=float)
+                option('foreground_size', 'Width (0 < value ≤ 1)', p_parse=float)
                 option('foreground_position', 'Canvas anchor', choices(settings._foreground_positions))
-                option('foreground_margin', 'Edge margin (fraction of canvas width)', p_parse=float)
+                option('foreground_margin', 'Edge margin (0 ≤ value < 0.5)', p_parse=float)
 
         if owns_axes and axes.name == '3d':
-            planes = group(column, '3D plane images')
+            planes = group(column, '3D Plane Images')
             for slot, plane in enumerate(settings.view_3d_image_planes):
                 layout = group(planes, f'Plane {slot + 1}', p_nested=True)
 
@@ -733,10 +822,10 @@ class PlotBackendqtagg(PlotBackend):
                 for key, label, values, parse in (
                     ('enabled', 'Show image plane', None, str),
                     ('orientation', 'Plane orientation', ('xy', 'xz', 'yz'), str),
-                    ('position', 'Normal position (data units)', None, float),
+                    ('position', 'Normal position', None, float),
                     ('alpha', 'Plane opacity (0–1)', None, float),
                     ('fit', 'In-plane fit', ('stretch', 'contain'), str),
-                    ('resolution', 'Resolution (cells on longest edge)', None, int),
+                    ('resolution', 'Resolution (1-1000)', None, int),
                 ):
                     field(f'plane_{slot}_{key}', label, plane[key],
                           lambda value, k=key, write=set_plane: write(value, p_key=k),
@@ -749,7 +838,7 @@ class PlotBackendqtagg(PlotBackend):
             points = group(column, '3D Data Points')
             layout = group(points, 'Temporal Fading', p_nested=True)
             option('temporal_fading', 'Fade older visible 3D observations')
-            option('fading_min_alpha', 'Oldest observation opacity factor (0–1)', p_parse=float)
+            option('fading_min_alpha', 'Oldest opacity factor (0–1)', p_parse=float)
             option('fading_curve', 'Age curve', choices(('linear', 'exponential')))
         if eligible and settings.view in (settings.C_VIEW_2D, settings.C_VIEW_3D):
             from matplotlib.colors import CSS4_COLORS, to_rgba
@@ -777,9 +866,9 @@ class PlotBackendqtagg(PlotBackend):
                     entries = [*standard, (f'Current ({value})', value, make_icon(value))]
                 option(key, label, entries)
             for name, label in (
-                ('size', 'Marker size (points)'),
+                ('size', 'Marker size (>0)'),
                 ('alpha', 'Marker opacity (0–1)'),
-                ('edge_width', 'Marker edge width (points)'),
+                ('edge_width', 'Edge width (≥0)'),
             ):
                 option(
                     f'marker_{name}', label, p_parse=lambda value: float(value) if value else None

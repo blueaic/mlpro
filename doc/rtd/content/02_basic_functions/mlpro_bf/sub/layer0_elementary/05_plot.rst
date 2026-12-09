@@ -54,7 +54,7 @@ The default perspective focal length is ``p_3d_focal_length=0.3``.
 with native depth shading. Leaving either option unset preserves the applicable native behavior.
 For native scatter with a known restorable baseline, set ``p_3d_depthshade_minalpha`` to
 a value from 0 to 1. Its default is ``None``, which retains that baseline. This floor has an
-effect only while native shading is active. Marker-only lines remain unshaded. External scatter
+effect only while native shading is active. Base 3D stream observations use native scatter and start unshaded. External scatter
 with an unknown baseline keeps the existing shading switch and has no minimum-opacity control.
 
 The initial camera angles are azimuth −60°, elevation 30° and roll 0°. Set them with
@@ -104,9 +104,12 @@ initializes six disabled slots. Each slot defaults to ``image=None``, ``orientat
 ``position=0.0``, ``alpha=1.0``, ``fit='stretch'`` and ``resolution=100``. Set
 ``enabled=True`` to display an assigned image. Orientations are XY, XZ and YZ. Position is a
 data coordinate normal to the plane. ``contain`` centers the image in the current data extents
-and retains its aspect ratio. Resolution sets the longest raster edge in cells (1–5000). A larger resolution
+and retains its aspect ratio. Resolution sets the longest raster edge in cells (1–1000). A larger resolution
 creates more surface cells and can increase drawing time and memory use, especially for square
-images. Choose the lowest resolution that preserves the necessary image detail.
+images. Choose the lowest resolution that preserves the necessary image detail. The Qt
+**Resolution (1-1000)** field adjusts out-of-range integers to the nearest bound and explains
+the correction. Invalid text leaves the previous value in place. The Python API rejects
+values outside the range.
 
 .. code-block:: python
 
@@ -134,7 +137,11 @@ custom color remains available as **Current**.
 With ``p_temporal_fading=True``, the newest displayed 3D stream observation has full marker
 opacity and the oldest uses the minimum opacity factor (default 0.1). The default linear curve
 and optional exponential curve interpolate over visible append order after removal and retention.
-A single observation has full marker opacity.
+A single observation has full marker opacity. The same native scatter stays in place when
+fading is toggled, so the open settings groups and scroll position stay in place. Native
+depth shading can be enabled independently in **3D Camera and Depth Shading**. Camera depth
+and observation age describe different effects and can be used together. Age fading helps
+show movement, evolving clusters and concept drift within the retained history.
 
 .. code-block:: python
 
@@ -150,11 +157,12 @@ Select **Plot settings** (☰) at the right end of the Qt navigation toolbar, in
 windows without workflow controls. If the figure has independent settings, use the target
 selector to switch among configurations. The initial target follows the last axes you interacted
 with, or the figure host. Changes apply immediately to all plots sharing the selected settings.
-Appearance and Refresh and stream pacing start expanded. Camera and depth shading, Background
-image, Foreground image, 3D plane images and 3D Data Points start collapsed when applicable.
+Appearance and Refresh and stream pacing start expanded. 3D Camera and Depth Shading, Background
+image, Foreground image, 3D Plane Images and 3D Data Points start collapsed when applicable.
 Expand **3D Data Points** to reach **Temporal Fading** and **Marker Style**, each independently
 collapsible. Eligible 2D and ND plots offer only marker styling. Hover over a label, field,
-group toggle or toolbar action for contextual help.
+group toggle or toolbar action for defaults, units, special values and practical guidance.
+Numerical ranges appear beside their labels.
 ``p_force_fg=True`` keeps a Qt window on top by default. Set it to false in the initial settings
 or turn off **Keep window on top** in the dialog. Adjust the step rate and refresh ceiling.
 For 3D plots, edit projection, focal length, box aspect, applicable depth shading and rotation.
