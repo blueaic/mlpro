@@ -10,10 +10,12 @@
 # -- 2025-04-05  0.3.0     DA       Aligment with Qt6/PySide 6.9.0
 # -- 2026-12-07  0.4.0     DA       Add Qt workflow controls and a live plot settings editor
 # -- 2026-12-08  0.5.0     DA       Synchronize native stream actions and editors
+# -- 2026-12-09  0.6.0     DA       Add toolbar access and grouped live plot settings
+# --                                - Add visual markers, contextual help and resolution feedback
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 0.5.0 (2026-12-08)
+Ver. 0.6.0 (2026-12-09)
 
 This module provides an integration for Matplotlib backend 'qtagg'.
 
@@ -21,7 +23,7 @@ This module provides an integration for Matplotlib backend 'qtagg'.
 
 # Python imports
 from collections.abc import Callable
-from weakref import ref
+from weakref import WeakKeyDictionary, ref
 
 # 3rd party imports
 try:
@@ -40,6 +42,68 @@ from mlpro.bf.exceptions import ParamError
 
 # Public API
 __all__ = ['PlotBackendqtagg', 'PlotBackendQtAgg']
+
+
+
+# --------------------------------------------------------------------------------------------------
+def _marker_icon(p_marker: str, p_color) -> 'QtGui.QIcon':
+    """
+    Render the native Matplotlib marker path as a Qt combo box icon.
+    """
+
+    # 1. Convert normalized native path vertices to a small antialiased preview.
+    from matplotlib.markers import MarkerStyle
+    from matplotlib.path import Path
+
+    marker = MarkerStyle(p_marker)
+    native = marker.get_path().transformed(marker.get_transform())
+    rect = native.get_extents()
+    scale = 14 / (max(rect.width, rect.height) or 1)
+    center_x = (rect.x0 + rect.x1) / 2
+    center_y = (rect.y0 + rect.y1) / 2
+    path = QtGui.QPainterPath()
+    commands = {
+        Path.MOVETO: path.moveTo, Path.LINETO: path.lineTo,
+        Path.CURVE3: path.quadTo, Path.CURVE4: path.cubicTo,
+    }
+    for vertices, code in native.iter_segments():
+        if code == Path.CLOSEPOLY:
+            path.closeSubpath()
+        else:
+            points = [
+                QtCore.QPointF(10 + (x - center_x) * scale, 10 - (y - center_y) * scale)
+                for x, y in zip(vertices[::2], vertices[1::2])
+            ]
+            commands[code](*points)
+    pixmap = QtGui.QPixmap(20, 20)
+    pixmap.fill(QtCore.Qt.GlobalColor.transparent)
+    painter = QtGui.QPainter(pixmap)
+    painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+    painter.setPen(QtGui.QPen(p_color, 1.5))
+    if marker.is_filled():
+        painter.setBrush(p_color)
+    painter.drawPath(path)
+    painter.end()
+    return QtGui.QIcon(pixmap)
+
+
+# --------------------------------------------------------------------------------------------------
+def _color_icon(p_rgba: tuple) -> 'QtGui.QIcon':
+    """
+    Show a named or custom RGBA color as a native Qt swatch.
+    """
+
+    # 1. Border the swatch so white and transparent choices remain identifiable.
+    pixmap = QtGui.QPixmap(20, 20)
+    pixmap.fill(QtCore.Qt.GlobalColor.transparent)
+    painter = QtGui.QPainter(pixmap)
+    painter.setPen(QtGui.QColor('#808080'))
+    painter.setBrush(QtGui.QColor.fromRgbF(*p_rgba))
+    painter.drawRect(2, 4, 15, 11)
+    painter.end()
+    return QtGui.QIcon(pixmap)
+
+
 
 
 
@@ -154,6 +218,9 @@ class PlotBackendqtagg(PlotBackend):
         selector.lineEdit().editingFinished.connect(update_step_size)
         controls.selector = selector
         controls.selector_action = toolbar.insertWidget(controls.end, selector)
+        for action in getattr(p_figure.canvas, '_mlpro_settings_actions', ()):
+            toolbar.removeAction(action)
+            toolbar.addAction(action)
         return controls
 
 
@@ -190,210 +257,624 @@ class PlotBackendqtagg(PlotBackend):
 # --------------------------------------------------------------------------------------------------
     def add_settings_menu(self, p_figure: Figure, p_plots: dict) -> None:
         """
-        Offer live settings for each distinct configuration bound to the canvas.
-
-        Parameters
-        ----------
-        p_figure : Figure
-            Figure receiving the context menu.
-        p_plots : dict
-            Live mapping of attached plots.
+        Attach one settings button to the right of the navigation toolbar.
         """
 
-        # 1. Resolve the appropriate plot when the menu is opened.
+        # 1. Track the last interacted axes and keep the settings affordance rightmost.
         canvas = p_figure.canvas
-        if not isinstance(canvas, QtWidgets.QWidget):
+        toolbar = getattr(canvas, 'toolbar', None)
+        if not isinstance(toolbar, QtWidgets.QToolBar):
             return
+        tooltip_attribute = QtCore.Qt.WidgetAttribute.WA_AlwaysShowToolTips
+        canvas._mlpro_tooltip_attribute = toolbar.window().testAttribute(tooltip_attribute)
+        toolbar.window().setAttribute(tooltip_attribute)
+        spacer = QtWidgets.QWidget(toolbar)
+        spacer.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Preferred
+        )
+        button = QtWidgets.QToolButton(toolbar)
+        button.setText('☰')
+        button.setFixedSize(button.sizeHint())
+        font = button.font()
+        font.setPointSizeF(font.pointSizeF() + 2)
+        font.setBold(True)
+        button.setFont(font)
+        button.setObjectName('mlpro-plot-settings-button')
+        button.setToolTip('Plot settings')
+        canvas._mlpro_settings_actions = toolbar.addWidget(spacer), toolbar.addWidget(button)
+        canvas._mlpro_settings_ordinals = WeakKeyDictionary()
+        canvas._mlpro_settings_next_ordinal = 1
 
-        def open_menu(p_position):
-            menu = QtWidgets.QMenu(canvas)
-            owners = {}
-            for plot in p_plots:
-                owners.setdefault(plot.get_plot_settings(), plot)
-            for settings, plot in owners.items():
-                label = 'Plot settings'
-                if len(owners) > 1:
-                    label += f' · {settings.axes.get_title() or type(plot).__name__}'
-                action = menu.addAction(label)
-                action.triggered.connect(
-                    lambda _checked=False, p_plot=plot: self._show_settings(p_plot=p_plot)
+        def remember_axes(p_event):
+            if p_event.inaxes is not None:
+                canvas._mlpro_last_axes = ref(p_event.inaxes)
+
+        def open_settings():
+            last_axes = getattr(canvas, '_mlpro_last_axes', lambda: None)()
+            plot = next(
+                (plot for plot, (_, axes) in p_plots.items() if axes is last_axes), None
+            )
+            if plot is None:
+                plot = next(
+                    (plot for plot, (settings, _) in p_plots.items()
+                     if settings is p_figure._mlpro_settings),
+                    None,
                 )
-            if owners:
-                menu.exec(canvas.mapToGlobal(p_position))
-            menu.deleteLater()
+            if plot is not None:
+                self._show_settings(p_plot=plot)
 
-        canvas._mlpro_menu_policy = canvas.contextMenuPolicy()
-        canvas._mlpro_open_settings_menu = open_menu
-        canvas.setContextMenuPolicy(QtCore.Qt.ContextMenuPolicy.CustomContextMenu)
-        canvas.customContextMenuRequested.connect(open_menu)
+        canvas._mlpro_settings_click = canvas.mpl_connect('button_press_event', remember_axes)
+        button.clicked.connect(open_settings)
 
 
 # --------------------------------------------------------------------------------------------------
     def remove_settings_menu(self, p_figure: Figure) -> None:
         """
-        Restore the canvas menu after the last plot is detached.
-
-        Parameters
-        ----------
-        p_figure : Figure
-            Figure whose settings menu is removed.
+        Remove the session's settings button and editor after its last binding ends.
         """
 
-        # 1. Disconnect only the session's settings callback.
+        # 1. Release native controls owned by this plot session.
         canvas = p_figure.canvas
-        if not hasattr(canvas, '_mlpro_open_settings_menu'):
-            return
-
-        canvas.customContextMenuRequested.disconnect(canvas._mlpro_open_settings_menu)
-        canvas.setContextMenuPolicy(canvas._mlpro_menu_policy)
-        del canvas._mlpro_menu_policy
-        del canvas._mlpro_open_settings_menu
+        actions = getattr(canvas, '_mlpro_settings_actions', ())
+        for action in actions:
+            canvas.toolbar.removeAction(action)
+            action.deleteLater()
+        if actions:
+            canvas.toolbar.window().setAttribute(
+                QtCore.Qt.WidgetAttribute.WA_AlwaysShowToolTips, canvas._mlpro_tooltip_attribute
+            )
+            del canvas._mlpro_tooltip_attribute
+            canvas.mpl_disconnect(canvas._mlpro_settings_click)
+            del canvas._mlpro_settings_actions
+        dialog = getattr(canvas, '_mlpro_settings_dialog', None)
+        if dialog is not None:
+            dialog.close()
 
 
 # --------------------------------------------------------------------------------------------------
     def close_settings(self, p_figure: Figure, p_plot) -> None:
         """
-        Close editors for a detached plot.
-
-        Parameters
-        ----------
-        p_figure : Figure
-            Figure containing the editors.
-        p_plot : Plottable
-            Plot whose binding ended.
+        Leave the shared editor open for surviving settings targets.
         """
 
-        # 1. Leave editors for surviving plots open.
-        window = getattr(p_figure.canvas.manager, 'window', None)
-        if window is None:
-            return
-
-        for dialog in window.findChildren(QtWidgets.QDialog, 'mlpro-plot-settings'):
-            if dialog._mlpro_plot() is p_plot:
-                dialog.close()
+        # 1. Binding reconciliation refreshes the editor after the plot is removed.
 
 
 # --------------------------------------------------------------------------------------------------
     def _show_settings(self, p_plot) -> None:
         """
-        Open a modeless editor for the assigned plot configuration.
-
-        Parameters
-        ----------
-        p_plot : Plottable
-            Plot whose settings are edited.
+        Open the modeless editor and select the supplied live settings target.
         """
 
-        # 1. Keep editors modeless so the native navigation remains available.
+        # 1. Reuse the editor so one figure has one current target.
         figure = p_plot._figure
         if p_plot not in getattr(figure, '_mlpro_plots', ()):
             return
-
-        settings = p_plot.get_plot_settings()
-        dialog = QtWidgets.QDialog(figure.canvas.manager.window)
+        canvas = figure.canvas
+        dialog = getattr(canvas, '_mlpro_settings_dialog', None)
+        if dialog is not None:
+            canvas._mlpro_refresh_targets(p_plot.get_plot_settings(), True)
+            dialog.raise_()
+            return
+        dialog = QtWidgets.QDialog(canvas.manager.window)
         dialog.setAttribute(QtCore.Qt.WidgetAttribute.WA_DeleteOnClose)
+        dialog.setAttribute(QtCore.Qt.WidgetAttribute.WA_AlwaysShowToolTips)
         dialog.setWindowTitle('Plot settings')
         dialog.setObjectName('mlpro-plot-settings')
-        dialog._mlpro_plot = ref(p_plot)
-        layout = QtWidgets.QFormLayout(dialog)
+        dialog.resize(510, 590)
+        canvas._mlpro_settings_dialog = dialog
+        root = QtWidgets.QVBoxLayout(dialog)
+        targets = QtWidgets.QComboBox(dialog)
+        targets.setObjectName('mlpro-settings-target')
+        targets.setToolTip('Select which live plot configuration to edit.')
+        root.addWidget(targets)
+        scroll = QtWidgets.QScrollArea(dialog)
+        scroll.setWidgetResizable(True)
+        root.addWidget(scroll)
         status = QtWidgets.QLabel(dialog)
+        status.setWordWrap(True)
+        status.setObjectName('mlpro-settings-status')
+        root.addWidget(status)
+        buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Close)
+        buttons.button(QtWidgets.QDialogButtonBox.StandardButton.Close).setToolTip(
+            'Close this editor. Valid changes are already applied.'
+        )
+        buttons.rejected.connect(dialog.close)
+        root.addWidget(buttons)
+        current_plots = {}
+        signature = None
+
+        def render():
+            plot = current_plots.get(targets.currentData())
+            if plot is not None:
+                status.clear()
+                dialog._mlpro_plot = ref(plot)
+                self._settings_form(p_plot=plot, p_scroll=scroll, p_status=status)
+
+        def refresh(p_selected=None, p_force=False):
+            nonlocal signature
+            plots = {}
+            for plot, (settings, axes) in figure._mlpro_plots.items():
+                plots.setdefault(settings, plot)
+            if not plots:
+                return
+            state = tuple(
+                (
+                    settings, plot, settings.axes.get_title(), figure._mlpro_axes[settings.axes],
+                    any(hasattr(a, 'set_depthshade') for a in settings.axes.collections),
+                    any(getattr(a, '_mlpro_native_depth_floor', None) is not None
+                        for a in settings.axes.collections),
+                )
+                for settings, plot in plots.items()
+            )
+            state += (
+                figure._mlpro_settings,
+                getattr(figure, '_mlpro_stream_controls', None),
+                tuple(plot for plot in figure._mlpro_plots if hasattr(plot, '_style_stream_markers')),
+            )
+            if not p_force and signature == state:
+                return
+            signature = state
+            selected = p_selected if p_selected in plots else targets.currentData()
+            if selected not in plots:
+                selected = figure._mlpro_settings
+            current_plots.clear()
+            current_plots.update(plots)
+            targets.blockSignals(True)
+            targets.clear()
+            for settings, plot in plots.items():
+                ordinals = canvas._mlpro_settings_ordinals
+                if settings not in ordinals:
+                    ordinals[settings] = canvas._mlpro_settings_next_ordinal
+                    canvas._mlpro_settings_next_ordinal += 1
+                name = settings.axes.get_title() or type(plot).__name__
+                targets.addItem(f'{name} ({ordinals[settings]})', settings)
+            targets.setCurrentIndex(targets.findData(selected))
+            targets.setVisible(len(plots) > 1)
+            targets.blockSignals(False)
+            render()
+
+        def release(_object=None):
+            canvas._mlpro_settings_dialog = None
+            canvas._mlpro_refresh_targets = None
+
+        draw_connection = canvas.mpl_connect('draw_event', lambda _event: refresh())
+        dialog.destroyed.connect(lambda: canvas.mpl_disconnect(draw_connection))
+        canvas._mlpro_refresh_targets = refresh
+        targets.currentIndexChanged.connect(render)
+        dialog.destroyed.connect(release)
+        refresh(p_plot.get_plot_settings())
+        dialog.show()
+
+
+# --------------------------------------------------------------------------------------------------
+    def _settings_form(self, p_plot, p_scroll, p_status) -> None:
+        """
+        Render the selected target's applicable live controls.
+
+        Marker previews use native Matplotlib paths. Color choices preserve the exact saved RGBA
+        value even when there is no corresponding named swatch.
+        """
+
+        # 1. Create aligned forms and common field handlers.
+        figure = p_plot._figure
+        settings = p_plot.get_plot_settings()
+        axes = settings.axes
         controls = getattr(figure, '_mlpro_stream_controls', None)
+        panel = QtWidgets.QWidget()
+        column = QtWidgets.QVBoxLayout(panel)
+        layout = None
+
+        def group(p_parent, p_title, p_expanded=False, p_nested=False):
+            section = QtWidgets.QWidget(panel)
+            box = QtWidgets.QVBoxLayout(section)
+            toggle = QtWidgets.QToolButton(section)
+            toggle.setText(p_title)
+            toggle.setCheckable(True)
+            toggle.setChecked(p_expanded)
+            toggle.setToolButtonStyle(QtCore.Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+            toggle.setToolTip(f'Expand or collapse {p_title.lower()} settings.')
+            box.addWidget(toggle)
+            contents = QtWidgets.QWidget(section)
+            form = QtWidgets.QFormLayout(contents)
+            form.setFieldGrowthPolicy(
+                QtWidgets.QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow
+            )
+            form.setRowWrapPolicy(QtWidgets.QFormLayout.RowWrapPolicy.WrapLongRows)
+            box.addWidget(contents)
+
+            def expand(p_open):
+                contents.setVisible(p_open)
+                toggle.setArrowType(
+                    QtCore.Qt.ArrowType.DownArrow if p_open else QtCore.Qt.ArrowType.RightArrow
+                )
+
+            toggle.toggled.connect(expand)
+            expand(p_expanded)
+            if p_nested:
+                p_parent.addRow(section)
+            else:
+                p_parent.addWidget(section)
+            return form
 
         def apply(p_name, p_value):
             try:
-                plot = dialog._mlpro_plot()
-                if plot is None or plot not in getattr(figure, '_mlpro_plots', ()):
-                    return
-                plot._edit_plot_option(p_name=p_name, p_value=p_value)
+                p_plot._edit_plot_option(p_name=p_name, p_value=p_value)
             except ParamError as exception:
-                status.setText(str(exception))
+                p_status.setText(str(exception))
+                return
+            p_status.clear()
+            if p_name == 'step_size' and controls is not None:
+                controls.selector.setCurrentText(str(settings.step_size))
+            if p_name.endswith('_image') or p_name in (
+                'view_3d_image_planes', 'show_background', 'show_foreground',
+            ):
+                canvas_state = getattr(figure, '_mlpro_canvas_images', None)
+                plane_state = getattr(axes, '_mlpro_image_planes', None)
+                caches = [state for state in (
+                    canvas_state[0] if canvas_state else None,
+                    plane_state[1] if plane_state else None,
+                ) if state is not None]
+                if any(image is None for cache in caches for _, image in cache.values()):
+                    p_status.setText('An image could not be loaded. Check the local path.')
+
+        tooltips = {
+            'dark_mode': (
+                'Use a dark canvas and higher-contrast default colors. Explicit colors are '
+                'retained.'
+            ),
+            'show_axes': 'Show axis lines, labels and ticks independently of the grids.',
+            'show_grids': 'Show grid lines without changing axis decorations.',
+            'show_legend': 'Show the legend. Hidden legends retain their entries.',
+            'force_fg': 'Keep the figure above other windows while monitoring the stream.',
+            'max_fps': (
+                'Cap redraws in frames per second. Zero disables the cap. Lower it to save '
+                'rendering time.'
+            ),
+            'max_instances_per_sec': (
+                'Cap input in instances per second. Zero disables pacing. Lower it for live '
+                'inspection.'
+            ),
+            'step_rate': 'Draw every N plot updates. The frame-rate cap still applies.',
+            'plot_horizon': (
+                'Show this many retained observations. Zero or a negative integer shows '
+                'all retained data.'
+            ),
+            'step_size': (
+                'Advance this many complete packets per step. One packet can hold several '
+                'observations.'
+            ),
+            'wait_at_end': 'Keep the plot open for inspection after natural exhaustion.',
+            'view_3d_projection': (
+                'Perspective foreshortens distant objects. Orthographic preserves parallel '
+                'lines.'
+            ),
+            'view_3d_focal_length': (
+                'Adjust the perspective field of view. Larger values narrow the field. '
+                'Orthographic ignores it.'
+            ),
+            'view_3d_box_aspect': (
+                'Enter positive x, y and z display proportions separated by commas. '
+                'Blank uses the native aspect. Use equal ratios for a cubic box.'
+            ),
+            'view_3d_depthshade': (
+                'Use camera depth to shade points independently of temporal fading. '
+                'Native restores the artist baseline. Stream observations start unshaded.'
+            ),
+            'view_3d_depthshade_minalpha': (
+                'Set the opacity floor from 0 to 1 while shading is enabled. Blank restores it.'
+            ),
+            'view_3d_auto_rotate': 'Advance the camera angles on every automatic draw.',
+            'show_background': (
+                'Show the selected file behind the plot. The layer starts hidden and appears in '
+                'exports.'
+            ),
+            'show_foreground': (
+                'Show the selected file above the plot. The layer starts hidden and appears in '
+                'exports.'
+            ),
+            'background_alpha': (
+                'Multiply the image alpha. Zero hides the layer. One retains its original '
+                'opacity.'
+            ),
+            'foreground_alpha': (
+                'Multiply the watermark alpha. Lower it to keep underlying plot details '
+                'readable.'
+            ),
+            'background_fit': (
+                'Cover fills and may crop. Contain preserves the whole image. Stretch fills '
+                'without preserving proportions. Original uses one source pixel per canvas pixel.'
+            ),
+            'background_interpolation': (
+                'Nearest preserves crisp pixels. Bilinear smooths the image when resized and is '
+                'the default.'
+            ),
+            'foreground_size': 'Set watermark width as a fraction of canvas width, above 0 to 1.',
+            'foreground_position': (
+                'Anchor the watermark when the canvas resizes. The default is bottom right.'
+            ),
+            'foreground_margin': (
+                'Inset anchored edges by a fraction of canvas width, 0 to below 0.5.'
+            ),
+            'enabled': 'Show the image at this plane position when it is inside the axes limits.',
+            'orientation': 'Choose XY, XZ or YZ. The remaining axis controls the plane position.',
+            'position': (
+                'Set the normal-axis coordinate in data units. The plane hides outside the '
+                'current limits.'
+            ),
+            'alpha': 'Multiply image alpha. Lower opacity to view points behind the plane.',
+            'fit': 'Stretch to fill the plane or contain it at its original aspect ratio.',
+            'resolution': (
+                'Cells along the longest raster edge. Default is 100. More cells preserve '
+                'detail and can substantially slow redraws. Start low and increase as needed.'
+            ),
+            'temporal_fading': (
+                'Fade observations by relative age within retained history. The newest keeps '
+                'its full marker opacity and the oldest uses the configured multiplier. '
+                'Use this to see movement, evolving clusters or concept drift.'
+            ),
+            'fading_min_alpha': (
+                'Multiply the oldest retained observation opacity by this factor. Default is '
+                '0.1. Zero hides the oldest point and one keeps all ages equally opaque.'
+            ),
+            'fading_curve': (
+                'Linear changes opacity evenly with age and is the default. Exponential '
+                'emphasizes recent observations by fading them more quickly as they age.'
+            ),
+            'marker_shape': 'Choose a marker symbol. Default preserves the semantic marker.',
+            'marker_size': 'Set marker size in typographic points. Blank restores the native size.',
+            'marker_alpha': (
+                'Set point opacity before age fading and depth shading. Blank restores native '
+                'opacity.'
+            ),
+            'marker_edge_color': 'Choose the marker edge color. Default uses the semantic color.',
+            'marker_edge_width': 'Set edge width in points. Blank restores the native width.',
+            'marker_fill_color': 'Choose a filled symbol color. Default uses the semantic color.',
+        }
+
+        def row(p_name, p_label, p_field):
+            label = QtWidgets.QLabel(p_label, panel)
+            label.setObjectName(p_name + '_label')
+            label.setWordWrap(True)
+            label.setBuddy(p_field)
+            key = p_name.split('_', maxsplit=2)[-1] if p_name.startswith('plane_') else p_name
+            if key == 'image' or key.endswith('_image'):
+                tooltip = 'Choose a local static image. Visibility is controlled separately.'
+            elif key.startswith('view_3d_auto_rotate_'):
+                angle = key.rsplit('_', 1)[-1]
+                tooltip = f'Advance {angle} in degrees per automatic draw.'
             else:
-                status.clear()
-                if p_name == 'step_size':
-                    controls.selector.setCurrentText(str(settings.step_size))
+                tooltip = tooltips[key]
+            label.setToolTip(tooltip)
+            p_field.setToolTip(tooltip)
+            p_field.setObjectName(p_name)
+            layout.addRow(label, p_field)
 
-        def checkbox(p_name, p_label):
-            field = QtWidgets.QCheckBox(dialog)
-            field.setChecked(getattr(settings, p_name))
-            field.toggled.connect(lambda p_checked: apply(p_name, p_checked))
-            field.setObjectName(p_name)
-            layout.addRow(p_label, field)
+        def field(p_name, p_label, p_value, p_write, p_choices=None, p_parse=str):
+            if isinstance(p_value, bool):
+                widget = QtWidgets.QCheckBox(panel)
+                widget.setChecked(p_value)
+                widget.toggled.connect(p_write)
+            elif p_choices is not None:
+                widget = QtWidgets.QComboBox(panel)
+                for choice in p_choices:
+                    if len(choice) == 3:
+                        label, value, icon = choice
+                        widget.addItem(icon, label, value)
+                    else:
+                        label, value = choice
+                        widget.addItem(label, value)
+                widget.setCurrentIndex(widget.findData(p_value))
+                widget.currentIndexChanged.connect(lambda *_: p_write(widget.currentData()))
+            else:
+                widget = QtWidgets.QLineEdit(panel)
+                if p_value is not None:
+                    text = ', '.join(map(str, p_value)) if isinstance(p_value, tuple) else str(p_value)
+                    widget.setText(text)
 
-        def numeric(p_name, p_label, p_parse):
-            field = QtWidgets.QLineEdit(dialog)
-            value = getattr(settings, p_name)
-            if value is not None:
-                field.setText(
-                    ', '.join(map(str, value)) if isinstance(value, tuple) else str(value)
-                )
+                def accept():
+                    nonlocal p_value
+                    resolution = p_name.endswith('_resolution')
+                    try:
+                        value = p_parse(widget.text().strip())
+                    except ValueError:
+                        if resolution:
+                            widget.setText(str(p_value))
+                            p_status.setText(
+                                'Enter a whole number. The previous resolution was kept.'
+                            )
+                        else:
+                            p_status.setText(f'Invalid value for {p_label}')
+                        return
+                    if resolution:
+                        lower, upper = settings._plane_resolution_bounds
+                        corrected = max(lower, min(upper, value))
+                        p_value = corrected
+                        widget.setText(str(corrected))
+                        p_write(corrected)
+                        if corrected != value:
+                            p_status.setText(f'Resolution adjusted from {value} to {corrected}.')
+                    else:
+                        p_write(value)
 
-            def accept():
-                try:
-                    value = p_parse(field.text().strip())
-                except ValueError:
-                    status.setText(f'Invalid value for {p_label}')
-                else:
-                    apply(p_name, value)
+                widget.editingFinished.connect(accept)
+            row(p_name, p_label, widget)
+            return widget
 
-            field.editingFinished.connect(accept)
-            field.setObjectName(p_name)
-            layout.addRow(p_label, field)
+        def option(p_name, p_label, p_choices=None, p_parse=str):
+            return field(p_name, p_label, getattr(settings, p_name),
+                         lambda value: apply(p_name, value), p_choices, p_parse)
 
-        def choice(p_name, p_label, p_pairs):
-            field = QtWidgets.QComboBox(dialog)
-            for text, value in p_pairs:
-                field.addItem(text, value)
-            field.setCurrentIndex(field.findData(getattr(settings, p_name)))
-            field.currentIndexChanged.connect(lambda _index: apply(p_name, field.currentData()))
-            field.setObjectName(p_name)
-            layout.addRow(p_label, field)
+        def path(p_name, p_label, p_value, p_write):
+            container = QtWidgets.QWidget(panel)
+            line = QtWidgets.QHBoxLayout(container)
+            line.setContentsMargins(0, 0, 0, 0)
+            text = QtWidgets.QLineEdit(p_value or '', container)
+            text.setObjectName(p_name + '_path')
+            text.setToolTip('Local image path. Clearing it preserves the visibility setting.')
 
-        # 2. Expose settings according to their figure, axes and workflow ownership.
-        checkbox('dark_mode', 'Dark mode')
-        axes = settings.axes
+            def accept_path():
+                if text.isModified():
+                    text.setModified(False)
+                    p_write(text.text().strip() or None)
+
+            text.editingFinished.connect(accept_path)
+            line.addWidget(text)
+            browse = QtWidgets.QPushButton('Browse…', container)
+            browse.setObjectName(p_name + '_browse')
+            browse.setToolTip('Choose or reload a local image file without changing visibility.')
+            clear = QtWidgets.QPushButton('Clear', container)
+            clear.setObjectName(p_name + '_clear')
+            clear.setToolTip('Remove the image reference without changing visibility.')
+            line.addWidget(browse)
+            line.addWidget(clear)
+
+            def browse_path():
+                selected, _ = QtWidgets.QFileDialog.getOpenFileName(panel, 'Select image', text.text())
+                if selected:
+                    text.setText(selected)
+                    p_write(selected)
+
+            def clear_path():
+                text.clear()
+                p_write(None)
+
+            browse.clicked.connect(browse_path)
+            clear.clicked.connect(clear_path)
+            row(p_name, p_label, container)
+
+        def choices(p_values):
+            return [(str(value), value) for value in p_values]
+
+        # 2. Add only forms applicable to the selected binding.
         owns_axes = figure._mlpro_axes[axes].get_plot_settings() is settings
+        owns_figure = figure._mlpro_settings is settings
+        layout = group(column, 'Appearance', True)
+        if owns_figure or owns_axes:
+            option('dark_mode', 'Dark mode')
         if owns_axes:
-            checkbox('show_axes', 'Show axes')
-            checkbox('show_grids', 'Show grids')
-            checkbox('show_legend', 'Show legend')
-        if figure._mlpro_settings is settings:
-            numeric('max_fps', 'Maximum FPS (0 = unlimited)', float)
+            option('show_axes', 'Show axes decorations')
+            option('show_grids', 'Show plot grids')
+            option('show_legend', 'Show legend')
+        if owns_figure:
+            option('force_fg', 'Keep window on top')
+
+        layout = group(column, 'Refresh and stream pacing', True)
+        if owns_figure:
+            option('max_fps', 'Maximum FPS (≥0)', p_parse=float)
             if hasattr(p_plot, '_pace_instances'):
-                numeric('max_instances_per_sec', 'Maximum IPS (0 = unlimited)', float)
-            checkbox('force_fg', 'Keep window on top')
-        numeric('step_rate', 'Draw every N updates', int)
-
+                option('max_instances_per_sec', 'Maximum IPS (≥0)',
+                       p_parse=float)
+        option('step_rate', 'Draw step (≥1)', p_parse=int)
         if settings.view == settings.C_VIEW_ND:
-            numeric('plot_horizon', 'Visible history (0 = all)', int)
-        if axes.name == '3d' and owns_axes:
-            choice(
-                'view_3d_projection',
-                'Projection',
-                [('Perspective', 'persp'), ('Orthographic', 'ortho')],
-            )
-            numeric('view_3d_focal_length', 'Perspective focal length', float)
-            numeric(
-                'view_3d_box_aspect',
-                'Box aspect (x, y, z)',
-                lambda p_text: tuple(map(float, p_text.split(','))) if p_text else None,
-            )
-            if any(hasattr(artist, 'set_depthshade') for artist in axes.collections):
-                choice(
-                    'view_3d_depthshade',
-                    'Depth shading',
-                    [('Native', None), ('On', True), ('Off', False)],
-                )
-            checkbox('view_3d_auto_rotate', 'Auto-rotate')
-            for name in ('azim', 'elev', 'roll'):
-                numeric(f'view_3d_auto_rotate_{name}', f'{name.title()} increment (°)', float)
-
+            option('plot_horizon', 'Visible history', p_parse=int)
         if controls is not None and controls.settings is settings:
-            numeric('step_size', 'Step size', int)
+            option('step_size', 'Packets per step (≥1)', p_parse=int)
             if not controls.exhausted:
-                checkbox('wait_at_end', 'Wait at natural exhaustion')
+                option('wait_at_end', 'Wait at natural exhaustion')
 
-        layout.addRow(status)
-        dialog.show()
+        if owns_axes and axes.name == '3d':
+            layout = group(column, '3D Camera and Depth Shading')
+            option('view_3d_projection', 'Camera projection',
+                   [('Perspective', 'persp'), ('Orthographic', 'ortho')])
+            option('view_3d_focal_length', 'Focal length (>0)', p_parse=float)
+            option('view_3d_box_aspect', 'Box aspect (>0 each)',
+                   p_parse=lambda value: tuple(map(float, value.split(','))) if value else None)
+            if any(hasattr(artist, 'set_depthshade') for artist in axes.collections):
+                option('view_3d_depthshade', 'Native depth shading',
+                       [('Native', None), ('On', True), ('Off', False)])
+            if any(getattr(artist, '_mlpro_native_depth_floor', None) is not None
+                   for artist in axes.collections):
+                option('view_3d_depthshade_minalpha', 'Minimum opacity (0–1)',
+                       p_parse=lambda value: float(value) if value else None)
+            option('view_3d_auto_rotate', 'Auto-rotate camera on refresh')
+            for name in ('azim', 'elev', 'roll'):
+                option(f'view_3d_auto_rotate_{name}', f'{name.title()} increment',
+                       p_parse=float)
+
+        for layer in ('background', 'foreground') if owns_figure else ():
+            layout = group(column, f'{layer.title()} image')
+            name = f'{layer}_image'
+            path(name, 'Local image file', getattr(settings, name),
+                 lambda value, key=name: apply(key, value))
+            option(f'show_{layer}', f'Show {layer} image')
+            option(f'{layer}_alpha', 'Layer opacity (0–1)', p_parse=float)
+            if layer == 'background':
+                option('background_fit', 'Canvas fit', choices(settings._image_fits))
+                option('background_interpolation', 'Image interpolation',
+                       choices(('nearest', 'bilinear')))
+            else:
+                option('foreground_size', 'Width (0 < value ≤ 1)', p_parse=float)
+                option('foreground_position', 'Canvas anchor', choices(settings._foreground_positions))
+                option('foreground_margin', 'Edge margin (0 ≤ value < 0.5)', p_parse=float)
+
+        if owns_axes and axes.name == '3d':
+            planes = group(column, '3D Plane Images')
+            for slot, plane in enumerate(settings.view_3d_image_planes):
+                layout = group(planes, f'Plane {slot + 1}', p_nested=True)
+
+                def set_plane(p_value, p_slot=slot, p_key='image'):
+                    records = [record.copy() for record in settings.view_3d_image_planes]
+                    records[p_slot][p_key] = p_value
+                    apply('view_3d_image_planes', records)
+
+                path(f'plane_{slot}_image', 'Local image file', plane['image'], set_plane)
+                for key, label, values, parse in (
+                    ('enabled', 'Show image plane', None, str),
+                    ('orientation', 'Plane orientation', ('xy', 'xz', 'yz'), str),
+                    ('position', 'Normal position', None, float),
+                    ('alpha', 'Plane opacity (0–1)', None, float),
+                    ('fit', 'In-plane fit', ('stretch', 'contain'), str),
+                    ('resolution', 'Resolution (1-1000)', None, int),
+                ):
+                    field(f'plane_{slot}_{key}', label, plane[key],
+                          lambda value, k=key, write=set_plane: write(value, p_key=k),
+                          choices(values) if values else None, parse)
+
+        eligible = any(hasattr(plot, '_style_stream_markers')
+                       for plot, (bound, _) in figure._mlpro_plots.items() if bound is settings)
+        data_3d = eligible and settings.view == settings.C_VIEW_3D
+        if data_3d:
+            points = group(column, '3D Data Points')
+            layout = group(points, 'Temporal Fading', p_nested=True)
+            option('temporal_fading', 'Fade older visible 3D observations')
+            option('fading_min_alpha', 'Oldest opacity factor (0–1)', p_parse=float)
+            option('fading_curve', 'Age curve', choices(('linear', 'exponential')))
+        if eligible and settings.view in (settings.C_VIEW_2D, settings.C_VIEW_3D):
+            from matplotlib.colors import CSS4_COLORS, to_rgba
+            from matplotlib.markers import MarkerStyle
+
+            layout = group(points if data_3d else column, 'Marker Style', p_nested=data_3d)
+            ink = panel.palette().color(QtGui.QPalette.ColorRole.Text)
+            symbols = [('Default', None)] + [
+                (name.replace('_', ' ').capitalize(), symbol, _marker_icon(symbol, ink))
+                for symbol, name in MarkerStyle.markers.items()
+                if isinstance(symbol, str) and symbol not in ('', ' ', 'None', 'none')
+            ]
+            colors = [('Default', None)]
+            for name in sorted(CSS4_COLORS):
+                rgba = to_rgba(name)
+                colors.append((name, rgba, _color_icon(p_rgba=rgba)))
+            for key, label, standard, make_icon in (
+                ('marker_shape', 'Shape', symbols, lambda value: _marker_icon(value, ink)),
+                ('marker_edge_color', 'Edge color', colors, _color_icon),
+                ('marker_fill_color', 'Fill color', colors, _color_icon),
+            ):
+                value = getattr(settings, key)
+                entries = standard
+                if all(value != item[1] for item in standard):
+                    entries = [*standard, (f'Current ({value})', value, make_icon(value))]
+                option(key, label, entries)
+            for name, label in (
+                ('size', 'Marker size (>0)'),
+                ('alpha', 'Marker opacity (0–1)'),
+                ('edge_width', 'Edge width (≥0)'),
+            ):
+                option(
+                    f'marker_{name}', label, p_parse=lambda value: float(value) if value else None
+                )
+        column.addStretch()
+        p_scroll.setWidget(panel)
 
 
 # --------------------------------------------------------------------------------------------------

@@ -8,10 +8,11 @@
 # -- 2026-12-07  1.0.0     DA       Verify live plotting and Qt workflow interaction
 # -- 2026-12-08  1.1.0     DA       Verify native toolbar, settings restore and suppressed redraws
 # --                                - Verify final redraw of tasks, master and helpers
+# -- 2026-12-09  1.2.0     DA       Verify 3D stream fading and native marker choices
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 1.1.0 (2026-12-08)
+Ver. 1.2.0 (2026-12-09)
 
 Verify plot ownership, automatic refresh and native Qt workflow interaction.
 """
@@ -425,6 +426,8 @@ def test_plot_inheritance_and_marker_colors(qt_demo, report_summary):
     """
 
     # 1. Bind one inherited embedded task and one inherited standalone task.
+    from matplotlib.colors import to_rgba
+
     from mlpro.bf.streams import StreamTask
     from mlpro.bf.various import Log
 
@@ -452,12 +455,12 @@ def test_plot_inheritance_and_marker_colors(qt_demo, report_summary):
     workflow.update_plot(p_instances=packet)
     embedded.update_plot(p_instances=packet)
     standalone.update_plot(p_instances=packet)
-    assert workflow._plot_3d_plot.get_color() == '#75baff'
-    assert embedded._plot_3d_plot.get_color() == 'magenta'
+    assert tuple(workflow._plot_3d_plot.get_facecolors()[0]) == to_rgba('#75baff')
+    assert tuple(embedded._plot_3d_plot.get_facecolors()[0]) == to_rgba('magenta')
     workflow._edit_plot_option(p_name='dark_mode', p_value=False)
-    assert workflow._plot_3d_plot.get_color() == 'blue'
-    assert embedded._plot_3d_plot.get_color() == 'magenta'
-    assert standalone._plot_3d_plot.get_color() == '#75baff'
+    assert tuple(workflow._plot_3d_plot.get_facecolors()[0]) == to_rgba('blue')
+    assert tuple(embedded._plot_3d_plot.get_facecolors()[0]) == to_rgba('magenta')
+    assert tuple(standalone._plot_3d_plot.get_facecolors()[0]) == to_rgba('#75baff')
     artist = workflow._plot_3d_plot
     instance = next(qt_demo._iterator)
     workflow.update_plot(p_instances={instance.id: ('+', instance)})
@@ -704,3 +707,209 @@ def test_visual_instance_pacing(qt_demo, monkeypatch, report_summary):
     assert not workflow._pace_instances(p_count=1)
     report_summary('Visual IPS pacing', '100 IPS, simulated clock',
                    'batch spacing, unlimited mode and cancellation verified')
+
+
+# --------------------------------------------------------------------------------------------------
+def test_3d_observation_fading_reuses_scatter(qt_demo, report_summary):
+    """
+    Rank visible observations across append, removal and retention.
+    """
+
+    # 1. Drive the ordinary plotting entry point with deterministic example observations.
+    import math
+
+    import numpy as np
+    from matplotlib import rcParams
+
+    workflow = qt_demo.get_workflow()
+    settings = workflow.get_plot_settings()
+    settings.step_rate = 100
+    settings.data_horizon = 3
+    settings.marker_shape = 'o'
+    settings.marker_alpha = 0.5
+    observations = [next(qt_demo._iterator) for _ in range(5)]
+    first = observations[0]
+    workflow.update_plot(p_instances={first.id: ('+', first)})
+    scatter = workflow._plot_3d_plot
+    assert list(settings.axes.collections) == [scatter]
+    assert not settings.axes.lines
+    assert not scatter.get_depthshade()
+    workflow._edit_plot_option(p_name='view_3d_depthshade', p_value=True)
+    workflow._edit_plot_option(p_name='view_3d_depthshade_minalpha', p_value=0.75)
+    assert scatter.get_depthshade()
+    assert scatter._mlpro_applied_depth == (True, 0.75)
+    workflow._edit_plot_option(p_name='view_3d_depthshade', p_value=None)
+    assert not scatter.get_depthshade()
+    workflow._edit_plot_option(p_name='temporal_fading', p_value=True)
+    assert np.allclose(scatter.get_facecolors()[:, 3], [0.5])
+    workflow.update_plot(p_instances={item.id: ('+', item) for item in observations[1:4]})
+    assert workflow._plot_3d_plot is scatter
+    assert workflow._plot_inst_ids == [item.id for item in observations[1:4]]
+    workflow._figure.canvas.draw()
+    assert np.allclose(np.sort(scatter.get_facecolors()[:, 3]), [0.05, 0.275, 0.5])
+
+    # 2. Remove an interior observation and add one at the end of the retained order.
+    workflow._edit_plot_option(p_name='fading_curve', p_value='exponential')
+    middle, newest = observations[2], observations[4]
+    workflow.update_plot(p_instances={middle.id: ('-', middle), newest.id: ('+', newest)})
+    assert workflow._plot_inst_ids == [observations[i].id for i in (1, 3, 4)]
+    weight = (math.exp(-2) - math.exp(-4)) / (1 - math.exp(-4))
+    workflow._figure.canvas.draw()
+    assert np.allclose(np.sort(scatter.get_facecolors()[:, 3]), [0.05, 0.05 + 0.45 * weight, 0.5])
+
+    # 3. Toggle fading and style while retaining the same scatter and limits.
+    axes = settings.axes
+    limits = axes.get_xlim3d(), axes.get_ylim3d(), axes.get_zlim3d()
+    workflow._edit_plot_option(p_name='view_3d_depthshade_minalpha', p_value=0.75)
+    assert not scatter.get_depthshade()
+    workflow._edit_plot_option(p_name='view_3d_depthshade', p_value=True)
+    assert scatter.get_depthshade()
+    assert scatter._mlpro_applied_depth == (True, 0.75)
+    workflow._edit_plot_option(p_name='view_3d_depthshade_minalpha', p_value=None)
+    assert scatter._mlpro_applied_depth == (True, rcParams['axes3d.depthshade_minalpha'])
+    workflow._edit_plot_option(p_name='temporal_fading', p_value=False)
+    assert workflow._plot_3d_plot is scatter and list(axes.collections) == [scatter]
+    assert scatter.get_depthshade()
+    assert limits == (axes.get_xlim3d(), axes.get_ylim3d(), axes.get_zlim3d())
+    workflow._edit_plot_option(p_name='marker_shape', p_value=None)
+    workflow._edit_plot_option(p_name='marker_alpha', p_value=None)
+    from matplotlib.markers import MarkerStyle
+
+    plus = MarkerStyle('+')
+    assert np.array_equal(
+        scatter.get_paths()[0].vertices, plus.get_path().transformed(plus.get_transform()).vertices
+    )
+    assert list(scatter.get_sizes()) == [16]
+    workflow.update_plot(p_instances={observations[i].id: ('-', observations[i])
+                                      for i in (1, 3, 4)})
+    assert not workflow._plot_inst_ids
+    workflow._figure.canvas.draw()
+    assert len(scatter.get_offsets()) == 0
+    workflow._remove_plot_3d()
+    assert scatter not in axes.collections
+    report_summary('3D stream fading', 'Singleton, retention, removal and two curves',
+                   'Scatter identity, style restoration, empty history and cleanup verified')
+
+
+# --------------------------------------------------------------------------------------------------
+def test_qt_data_point_choices_and_eligibility(qt_demo, report_summary):
+    """
+    Preserve custom saved colors and expose point controls only on eligible views.
+    """
+
+    # 1. Open a 3D binding with a saved color outside the standard named swatches.
+    from matplotlib.backends.qt_compat import QtWidgets
+    from mlpro.bf.streams import StreamTask
+
+    class MarkerTask(StreamTask):
+        C_PLOT_ACTIVE = True
+
+    workflow = qt_demo.get_workflow()
+    figure = workflow._figure
+    settings = workflow.get_plot_settings()
+    custom = (0.13, 0.27, 0.39, 0.42)
+    workflow._edit_plot_option(p_name='marker_edge_color', p_value=custom)
+    item = next(qt_demo._iterator)
+    workflow.update_plot(p_instances={item.id: ('+', item)})
+    scatter = workflow._plot_3d_plot
+    workflow._plot_backend._show_settings(p_plot=workflow)
+    dialog = figure.canvas._mlpro_settings_dialog
+
+    def groups():
+        return {widget.text(): widget for widget in dialog.findChildren(QtWidgets.QToolButton)}
+
+    groups_3d = groups()
+    parent = groups_3d['3D Data Points']
+    fading = groups_3d['Temporal Fading']
+    styling = groups_3d['Marker Style']
+    assert not parent.isChecked() and not fading.isVisible() and not styling.isVisible()
+    parent.click()
+    assert fading.isVisible() and styling.isVisible()
+    fading.click()
+    assert fading.isChecked() and not styling.isChecked()
+    styling.click()
+    assert fading.isChecked() and styling.isChecked()
+    choices = dialog.findChild(QtWidgets.QComboBox, 'marker_edge_color')
+    assert choices.currentData() == custom
+    assert choices.currentText().startswith('Current')
+    assert not choices.itemIcon(choices.currentIndex()).isNull()
+    shape = dialog.findChild(QtWidgets.QComboBox, 'marker_shape')
+    assert shape.itemText(0) == 'Default'
+    assert shape.findData('o') >= 0 and not shape.itemIcon(shape.findData('o')).isNull()
+
+    scroll = dialog.findChild(QtWidgets.QScrollArea)
+    form = scroll.widget()
+    toggle = dialog.findChild(QtWidgets.QCheckBox, 'temporal_fading')
+    scroll.ensureWidgetVisible(toggle)
+    value = scroll.verticalScrollBar().value()
+    assert value > 0
+    for target in (True, False):
+        toggle.click()
+        figure.canvas.draw()
+        assert settings.temporal_fading is target
+        assert workflow._plot_3d_plot is scatter
+        assert scroll.widget() is form and scroll.verticalScrollBar().value() == value
+        assert all(group.isChecked() for group in (parent, fading, styling))
+
+    # 2. Switch views in the same editor without overwriting the custom value.
+    selector = dialog.findChild(QtWidgets.QComboBox, 'mlpro-settings-target')
+    for view in ('2D', 'ND'):
+        task = MarkerTask(p_visualize=True)
+        other = PlotSettings(p_view=view, p_axes=figure.add_subplot(122))
+        task.init_plot(p_figure=figure, p_plot_settings=other)
+        try:
+            selector.setCurrentIndex(selector.findData(other))
+            assert '3D Data Points' not in groups()
+            assert ('Marker Style' in groups()) == (view == '2D')
+        finally:
+            task.remove_plot(p_refresh=False)
+    selector.setCurrentIndex(selector.findData(settings))
+    choices = dialog.findChild(QtWidgets.QComboBox, 'marker_edge_color')
+    assert choices.currentData() == settings.marker_edge_color == custom
+    restored = PlotSettings(p_view='3D')
+    config, key = settings._plot_config
+    restored._restore_options(p_config=config, p_key=key)
+    assert restored.marker_edge_color == custom
+    choices.setCurrentIndex(0)
+    assert settings.marker_edge_color is None
+    report_summary('Qt visual marker choices', '3D, 2D, ND and a custom RGBA color',
+                   'Nested controls, icons, persistence and Default verified')
+
+
+# --------------------------------------------------------------------------------------------------
+def test_normalizer_3d_scatter_uses_renormalized_history(qt_demo, monkeypatch, report_summary):
+    """
+    Render the normalizer's retained coordinates after a parameter change.
+    """
+
+    # 1. Update a retained 3D packet through the normalizer's inherited plot path.
+    import numpy as np
+    from mlpro.oa.streams.tasks.normalizers.minmax import NormalizerMinMax
+
+    task = NormalizerMinMax(p_visualize=True)
+    workflow = qt_demo.get_workflow()
+    figure = workflow._figure
+    axes = figure.add_subplot(122, projection='3d')
+    task.init_plot(
+        p_figure=figure, p_plot_settings=PlotSettings(p_view='3D', p_axes=axes, p_step_rate=100),
+    )
+    try:
+        first, second = next(qt_demo._iterator), next(qt_demo._iterator)
+        task.update_plot(p_instances={first.id: ('+', first)})
+        artist = task._plot_3d_plot
+        expected = np.array([task._plot_3d_xdata[0], task._plot_3d_ydata[0]]) + 10
+
+        def renormalize(p_data, p_dim):
+            p_data[:] = [value + 10 for value in p_data]
+
+        monkeypatch.setattr(task, 'renormalize', renormalize)
+        task._update_plot_data_3d()
+        task.update_plot(p_instances={second.id: ('+', second)})
+        assert task._plot_3d_plot is artist
+        assert np.allclose(artist.get_offsets()[0], expected)
+        assert not axes.lines
+    finally:
+        task.remove_plot(p_refresh=False)
+
+    report_summary('Normalizer 3D scatter', 'MinMax retained history and a new observation',
+                   'Renormalized coordinates reached the same native artist')

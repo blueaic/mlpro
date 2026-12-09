@@ -10,6 +10,11 @@ Processing one stream instance at a time becomes much more useful when processin
 Stream tasks and instance flow
 ------------------------------
 
+Visible 3D observation age follows append order after each packet's admission, removals and
+retention. One native scatter artist displays base 3D observations. The newest retained
+observation uses full marker opacity, and native depth shading is independent of age fading. See :ref:`DataPlotting`
+for optional age fading and marker styles.
+
 A **StreamTask** is the basic DSP processing unit. It receives an ``InstDict`` whose entries combine an instance id, an instance type, and the corresponding Instance object:
 
 ``instance_id -> ('+' | '-', Instance)``
@@ -52,6 +57,10 @@ without visualization. Do not mix controls with observations.
 
 Stream workflows
 ----------------
+
+Use the master or individual plot settings to configure eligible 3D observation fading.
+The effect uses retained display data and leaves workflow packet execution synchronous.
+See :ref:`DataPlotting` for ownership and live controls.
 
 A **StreamWorkflow** combines StreamTasks through predecessor relations. It is built on MLPro-BF-MT's Workflow abstraction, so the dependency graph also determines which branches may be processed independently.
 

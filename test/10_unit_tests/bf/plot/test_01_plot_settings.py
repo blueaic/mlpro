@@ -6,11 +6,12 @@
 # -- History :
 # -- yyyy-mm-dd  Ver.      Auth.    Description
 # -- 2026-12-08  1.0.0     DA       Verify native plot settings and the binding lifecycle
+# -- 2026-12-09  1.1.0     DA       Verify image reuse, plane limits, Qt settings and native hover
 # --                                - Simulate draw duration on a shared figure
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 1.0.0 (2026-12-08)
+Ver. 1.1.0 (2026-12-09)
 
 Verify native plotting and settings without a stream workflow.
 """
@@ -453,3 +454,369 @@ def test_legend_visibility(qt_plot, p_view, report_summary):
         report_summary('Legend visibility', p_view, 'hide, rebuild, show and hide verified')
     finally:
         plot.remove_plot(p_refresh=False)
+
+
+# --------------------------------------------------------------------------------------------------
+def test_image_style_validation_and_copy(tmp_path, report_summary):
+    """
+    Reject malformed edits atomically and retain independent image plane records.
+    """
+
+    # 1. Initialize optional settings and verify native normalization.
+    image = tmp_path / 'image.png'
+    settings = PlotSettings(
+        p_view='3D', p_background_image=image, p_marker_fill_color='red',
+        p_3d_image_planes=[{'orientation': 'XZ', 'enabled': True}, {}, {}, {}, {}, {}],
+    )
+    assert settings.background_image == str(image)
+    assert not settings.show_background and not settings.show_foreground
+    settings._set_option(p_name='background_image', p_value=None)
+    assert not settings.show_background
+    settings._set_option(p_name='show_background', p_value=True)
+    settings._set_option(p_name='background_image', p_value=image)
+    assert settings.show_background
+    assert settings.marker_fill_color == (1, 0, 0, 1)
+    assert settings.view_3d_image_planes[0]['orientation'] == 'xz'
+    assert settings.foreground_size == 0.15
+    assert settings.fading_min_alpha == 0.1
+    copied = settings.copy()
+    copied.view_3d_image_planes[0]['resolution'] = 1
+    assert settings.view_3d_image_planes[0]['resolution'] == 100
+    records = [{'resolution': 1}, {'resolution': 1000}, {}, {}, {}, {}]
+    settings._set_option(p_name='view_3d_image_planes', p_value=records)
+    assert [plane['resolution'] for plane in settings.view_3d_image_planes] == [
+        1, 1000, 100, 100, 100, 100,
+    ]
+    for invalid in (0, 1001, 1.5, True):
+        with pytest.raises(ParamError):
+            settings._set_option(
+                p_name='view_3d_image_planes', p_value=[{'resolution': invalid}, *records[1:]]
+            )
+    records[0]['enabled'] = True
+    settings._set_option(p_name='view_3d_image_planes', p_value=records)
+    with pytest.raises(ParamError):
+        settings._set_option(p_name='foreground_size', p_value=float('nan'))
+    assert settings.foreground_size == 0.15
+    with pytest.raises(ParamError):
+        settings._set_option(p_name='view_3d_image_planes', p_value=[{}] * 5 + [{'alpha': 2}])
+    assert settings.view_3d_image_planes[0]['enabled'] is True
+    recovered = settings._normalize_planes(
+        p_value=[{'alpha': 2, 'position': 1}, {'orientation': 'YZ'}], p_restore=True
+    )
+    assert recovered[0]['alpha'] == 1
+    assert recovered[0]['position'] == 1
+    assert recovered[1]['orientation'] == 'yz'
+    recovered = settings._normalize_planes(
+        p_value=[{'resolution': 5000}, {'resolution': 750}], p_restore=True
+    )
+    assert recovered[0]['resolution'] == 1
+    assert recovered[1]['resolution'] == 750
+    report_summary('Style validation', '6 slots and a local image', 'Atomic and independent')
+
+
+# --------------------------------------------------------------------------------------------------
+def test_canvas_images_and_plane_surfaces(tmp_path, report_summary):
+    """
+    Verify renderer-relative canvas bounds and native 3D surfaces on an Agg canvas.
+    """
+
+    # 1. Use a translucent, rectangular raster to distinguish fit and opacity.
+    from io import BytesIO
+
+    import numpy as np
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+    from matplotlib.image import imsave, imread
+    from mlpro.bf.plot._images import canvas_bounds, sync_canvas, sync_planes
+
+    figure = Figure(figsize=(4, 3), dpi=100)
+    FigureCanvasAgg(figure)
+    axes = figure.add_subplot(projection='3d')
+    image = tmp_path / 'raster.png'
+    data = np.broadcast_to(np.array([1, 0, 0, 0.5]), (8, 16, 4))
+    imsave(image, data)
+    settings = PlotSettings(
+        p_view='3D', p_background_image=image, p_foreground_image=image,
+        p_show_background=True, p_show_foreground=True,
+        p_background_alpha=0.5,
+        p_3d_image_planes=[
+            {'image': image, 'enabled': True, 'position': 0.4 + (slot % 2) * 0.1,
+             'orientation': ('xy', 'xz', 'yz')[slot % 3], 'resolution': 4}
+            for slot in range(6)
+        ],
+    )
+    initial_fill = axes.patch.get_fill()
+    sync_canvas(p_figure=figure, p_settings=settings)
+    cache, artists, _, _ = figure._mlpro_canvas_images
+    assert artists['background'].get_alpha() == 0.5
+    assert not axes.patch.get_fill()
+    assert all(not axis.pane.get_fill() for axis in (axes.xaxis, axes.yaxis, axes.zaxis))
+    for fit, expected in {
+        'cover': (-100, 0, 600, 300), 'contain': (0, 50, 400, 200),
+        'stretch': (0, 0, 400, 300), 'original': (192, 146, 16, 8),
+    }.items():
+        settings.background_fit = fit
+        assert canvas_bounds(figure, settings, 'background', data.shape).bounds == expected
+    for vertical, y in (('bottom', 8), ('middle', 135), ('top', 262)):
+        for horizontal, x in (('left', 8), ('center', 170), ('right', 332)):
+            settings.foreground_position = f'{vertical}-{horizontal}'
+            assert canvas_bounds(figure, settings, 'foreground', data.shape).bounds == (
+                x, y, 60, 30,
+            )
+    pixels = cache['background'][1]
+    sync_canvas(p_figure=figure, p_settings=settings)
+    assert cache['background'][1] is pixels
+    figure.set_size_inches(5, 3)
+    with BytesIO() as output:
+        figure.savefig(output, dpi=200)
+        output.seek(0)
+        exported = imread(output, format='png')
+        assert exported.shape[:2] == (600, 1000)
+        assert np.any(exported[..., 0] > exported[..., 1])
+    limits = axes.get_xlim3d(), axes.get_ylim3d(), axes.get_zlim3d()
+    sync_planes(p_axes=axes, p_settings=settings)
+    assert len(axes.collections) == 6
+    assert limits == (axes.get_xlim3d(), axes.get_ylim3d(), axes.get_zlim3d())
+    assert all(np.allclose(artist.get_facecolors()[:, 3], 127 / 255)
+               for artist in axes.collections)
+    slender = tmp_path / 'slender.png'
+    imsave(slender, np.repeat(data[:1, :1], 1000, axis=1))
+    settings.view_3d_image_planes[0].update(image=str(slender), resolution=1000)
+    sync_planes(p_axes=axes, p_settings=settings)
+    assert len(axes._mlpro_image_planes[2][0][1].get_facecolors()) == 1000
+    settings.view_3d_image_planes[0]['position'] = 4
+    sync_planes(p_axes=axes, p_settings=settings)
+    assert len(axes.collections) == 5
+    sync_planes(p_axes=axes, p_settings=None)
+    assert len(axes.collections) == 0
+    settings.show_background = False
+    sync_canvas(p_figure=figure, p_settings=settings)
+    assert axes.patch.get_fill() == initial_fill
+    assert 'background' not in artists
+    report_summary('Canvas and planes', '4 fits, 2 layers, 6 planes', 'Resize and export verified')
+
+
+# --------------------------------------------------------------------------------------------------
+def test_native_settings_button_and_groups(qt_plot, report_summary):
+    """
+    Open the grouped settings editor directly from a standalone Qt toolbar.
+    """
+
+    # 1. Verify native order, modeless access and group defaults.
+    from matplotlib.backends.qt_compat import QtWidgets
+
+    canvas = qt_plot._figure.canvas
+    button = canvas.toolbar.findChild(QtWidgets.QToolButton, 'mlpro-plot-settings-button')
+    assert button.toolTip() == 'Plot settings'
+    assert canvas.toolbar.widgetForAction(canvas.toolbar.actions()[-1]) is button
+    button.click()
+    dialog = canvas._mlpro_settings_dialog
+    assert dialog is not None and not dialog.isModal()
+    assert not dialog.findChild(QtWidgets.QComboBox, 'mlpro-settings-target').isVisible()
+    groups = {widget.text(): widget for widget in dialog.findChildren(QtWidgets.QToolButton)}
+    assert groups['Appearance'].isChecked()
+    assert groups['Refresh and stream pacing'].isChecked()
+    assert not groups['3D Plane Images'].isChecked()
+    assert not groups['3D Camera and Depth Shading'].isChecked()
+    assert not groups['Plane 6'].isChecked()
+    assert dialog.findChild(QtWidgets.QScrollArea).widgetResizable()
+    assert groups['Plane 6'].toolTip()
+    second = Visual(p_visualize=True)
+    axes = qt_plot._figure.add_subplot(122)
+    axes.set_title('Independent')
+    second_settings = PlotSettings(p_view='2D', p_axes=axes)
+    second.init_plot(p_figure=qt_plot._figure, p_plot_settings=second_settings)
+    try:
+        selector = dialog.findChild(QtWidgets.QComboBox, 'mlpro-settings-target')
+        assert selector.count() == 2 and selector.isVisible()
+        choice = selector.findData(second_settings)
+        assert selector.itemText(choice).startswith('Independent (')
+        selector.setCurrentIndex(choice)
+        assert dialog.findChild(QtWidgets.QLineEdit, 'view_3d_focal_length') is None
+        assert dialog.findChild(QtWidgets.QLineEdit, 'max_fps') is None
+        checkbox = dialog.findChild(QtWidgets.QCheckBox, 'show_grids')
+        checkbox.click()
+        assert second_settings.show_grids is False
+        assert qt_plot.get_plot_settings().show_grids is True
+    finally:
+        second.remove_plot(p_refresh=False)
+    assert selector.count() == 1 and not selector.isVisible()
+
+    report_summary('Qt settings editor', 'Standalone 3D figure', 'Direct access and group defaults')
+
+
+# --------------------------------------------------------------------------------------------------
+def test_background_reconciles_only_changed_inputs(monkeypatch, tmp_path, report_summary):
+    """
+    Trace image operations without coupling assertions to native resampling.
+    """
+
+    # 1. Count MLPro placement, cache, image and native property changes.
+    from collections import Counter
+
+    import numpy as np
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+    from matplotlib.image import imsave
+    from mlpro.bf.plot import _images
+
+    counts = Counter()
+
+    def trace(p_object, p_name):
+        original = getattr(p_object, p_name)
+
+        def counted(*p_args, **p_kwargs):
+            counts[p_name] += 1
+            return original(*p_args, **p_kwargs)
+
+        monkeypatch.setattr(p_object, p_name, counted)
+
+    trace(_images, 'imread')
+    trace(_images, 'canvas_bounds')
+    for name in ('set_data', 'set_alpha', 'set_interpolation'):
+        trace(_images.BboxImage, name)
+    figure = Figure(figsize=(3, 2))
+    FigureCanvasAgg(figure)
+    axes = figure.add_subplot()
+    image = tmp_path / 'image.png'
+    imsave(image, np.ones((8, 16, 4)))
+    settings = PlotSettings(p_view='2D', p_background_image=image)
+    _images.sync_canvas(figure, settings)
+    assert not counts and axes.patch.get_fill()
+    settings.show_background = True
+    _images.sync_canvas(figure, settings)
+    artist = figure._mlpro_canvas_images[1]['background']
+    figure.canvas.draw()
+    assert counts['imread'] == counts['set_data'] == counts['canvas_bounds'] == 1
+    counts.clear()
+    for _ in range(3):
+        _images.sync_canvas(figure, settings)
+        figure.canvas.draw()
+    assert not counts
+
+    # 2. Invalidate placement and opacity independently, and retry an explicit reload.
+    settings.background_fit = 'contain'
+    settings.background_alpha = 0.4
+    _images.sync_canvas(figure, settings)
+    figure.canvas.draw()
+    assert counts == {'set_alpha': 1, 'canvas_bounds': 1}
+    figure.set_size_inches(4, 3)
+    figure.canvas.draw()
+    assert counts['canvas_bounds'] == 2
+    _images.sync_canvas(figure, settings, 'background_image')
+    assert counts['imread'] == counts['set_data'] == 1
+    assert figure._mlpro_canvas_images[1]['background'] is artist
+    replacement = PlotSettings(
+        p_view='2D', p_show_background=True, p_background_image=tmp_path / 'missing'
+    )
+    _images.sync_canvas(figure, replacement)
+    assert axes.patch.get_fill()
+    assert 'background' not in figure._mlpro_canvas_images[1]
+    _images.sync_canvas(figure, replacement)
+    assert counts['imread'] == 2
+    report_summary('Background reuse', 'Three unchanged draws, fit, resize and reload',
+                   'Placement and source updates followed their inputs')
+
+
+# --------------------------------------------------------------------------------------------------
+def test_qt_hover_displays_native_tooltips(qt_plot, monkeypatch, tmp_path, report_summary):
+    """
+    Move the pointer across toolbar, labels, fields and nested controls.
+    """
+
+    # 1. Verify the actual tooltip popup from pointer movement.
+    from PySide6.QtTest import QTest
+    from matplotlib.backends.qt_compat import QtCore, QtGui, QtWidgets
+
+    canvas = qt_plot._figure.canvas
+    button = canvas.toolbar.findChild(QtWidgets.QToolButton, 'mlpro-plot-settings-button')
+
+    def hover(p_widget):
+        QtWidgets.QToolTip.hideText()
+        window = p_widget.window()
+        window.activateWindow()
+        QtWidgets.QApplication.processEvents()
+        QtGui.QCursor.setPos(window.mapToGlobal(QtCore.QPoint(1, 1)))
+        QTest.qWait(20)
+        QTest.mouseMove(p_widget, p_widget.rect().center())
+        for _ in range(30):
+            if QtWidgets.QToolTip.isVisible() and QtWidgets.QToolTip.text() == p_widget.toolTip():
+                return
+            QTest.qWait(50)
+        under_pointer = QtWidgets.QApplication.widgetAt(QtGui.QCursor.pos())
+        pytest.fail(
+            f'No native tooltip for {p_widget.objectName() or p_widget.toolTip()}. '
+            f'Widget under pointer: {under_pointer!r}, position {QtGui.QCursor.pos()}, '
+            f'window {window.geometry()}, widget {p_widget.mapToGlobal(p_widget.rect().center())}, '
+            f'tooltip text {QtWidgets.QToolTip.text()!r}'
+        )
+
+    hover(button)
+    QtWidgets.QToolTip.hideText()
+    button.click()
+    dialog = canvas._mlpro_settings_dialog
+    scroll = dialog.findChild(QtWidgets.QScrollArea)
+    groups = {widget.text(): widget for widget in dialog.findChildren(QtWidgets.QToolButton)}
+    groups['Background image'].click()
+    groups['3D Plane Images'].click()
+    groups['Plane 1'].click()
+    dialog.move(20, 20)
+    # Offscreen Qt can route a test pointer move to either overlapping top-level window.
+    canvas.manager.window.move(dialog.frameGeometry().right() + 40, 20)
+    dialog.activateWindow()
+    QtWidgets.QApplication.processEvents()
+
+    def scroll_to(p_widget):
+        point = p_widget.mapTo(scroll.widget(), p_widget.rect().center())
+        scroll.ensureVisible(point.x(), point.y(), 0, 40)
+        QtWidgets.QApplication.processEvents()
+
+    scroll_to(groups['Plane 1'])
+    hover(groups['Plane 1'])
+    for name in (
+        'background_image_label', 'background_image_path', 'background_image_browse',
+        'background_image_clear', 'show_background', 'plane_0_resolution',
+    ):
+        widget = dialog.findChild(QtWidgets.QWidget, name)
+        scroll_to(widget)
+        hover(widget)
+    resolution = dialog.findChild(QtWidgets.QLineEdit, 'plane_0_resolution')
+    label = dialog.findChild(QtWidgets.QLabel, 'plane_0_resolution_label')
+    status = dialog.findChild(QtWidgets.QLabel, 'mlpro-settings-status')
+    settings = qt_plot.get_plot_settings()
+    assert label.text() == 'Resolution (1-1000)'
+    assert 'longest raster edge' in resolution.toolTip()
+    for text, expected, message in (
+        ('1', 1, ''), ('1000', 1000, ''), ('0', 1, 'adjusted from 0 to 1'),
+        ('1001', 1000, 'adjusted from 1001 to 1000'),
+        ('27.5', 1000, 'whole number'), ('bad', 1000, 'whole number'),
+    ):
+        resolution.setText(text)
+        resolution.editingFinished.emit()
+        assert resolution.text() == str(expected)
+        assert settings.view_3d_image_planes[0]['resolution'] == expected
+        assert settings.view_3d_image_planes[1]['resolution'] == 100
+        assert message in status.text() if message else not status.text()
+
+    # 2. Browse and clear the reference without changing the existing visibility switch.
+    settings = qt_plot.get_plot_settings()
+    image = str(tmp_path / 'chosen.png')
+    monkeypatch.setattr(QtWidgets.QFileDialog, 'getOpenFileName', lambda *_: (image, ''))
+    for layer in ('background', 'foreground'):
+        browse = dialog.findChild(QtWidgets.QPushButton, f'{layer}_image_browse')
+        clear = dialog.findChild(QtWidgets.QPushButton, f'{layer}_image_clear')
+        browse.click()
+        assert getattr(settings, f'{layer}_image') == image
+        assert not getattr(settings, f'show_{layer}')
+        visible = dialog.findChild(QtWidgets.QCheckBox, f'show_{layer}')
+        visible.click()
+        clear.click()
+        assert getattr(settings, f'{layer}_image') is None
+        assert getattr(settings, f'show_{layer}')
+    config, key = settings._plot_config
+    restored = PlotSettings(p_view='3D')
+    restored._restore_options(p_config=config, p_key=key)
+    assert restored.show_background and restored.show_foreground
+    QtWidgets.QToolTip.hideText()
+    report_summary('Native Qt hover', 'Toolbar, image actions, labels and resolution',
+                   'Each tooltip popup became visible after pointer movement')
