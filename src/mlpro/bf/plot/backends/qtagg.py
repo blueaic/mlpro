@@ -14,10 +14,11 @@
 # --                                - Add visual markers, contextual help and resolution feedback
 # --                                - Add figure recording, status metrics and documentation link
 # --                                - Use a dedicated toolbar, pixel heights and rolling refresh rate
+# -- 2026-12-10  0.7.0     DA       Unify the toolbar, expand mode settings and show five plot metrics
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 0.6.0 (2026-12-09)
+Ver. 0.7.0 (2026-12-10)
 
 This module provides an integration for Matplotlib backend 'qtagg'.
 
@@ -227,6 +228,7 @@ class PlotBackendqtagg(PlotBackend):
         controls.selector = selector
         controls.selector_action = toolbar.insertWidget(controls.end, selector)
 
+        toolbar.setFixedWidth(toolbar.sizeHint().width())
         return controls
 
 
@@ -258,6 +260,7 @@ class PlotBackendqtagg(PlotBackend):
         ):
             toolbar.removeAction(action)
             action.deleteLater()
+        toolbar.setFixedWidth(toolbar.sizeHint().width())
 
 
 # --------------------------------------------------------------------------------------------------
@@ -273,44 +276,51 @@ class PlotBackendqtagg(PlotBackend):
             return
         session = _QtFigureSession(p_figure=p_figure)
         p_figure._mlpro_qt_session = session
-        toolbar = QtWidgets.QToolBar('MLPro', window)
+        toolbar = _MLProToolBar('MLPro', window)
         toolbar.setObjectName('mlpro-toolbar')
         toolbar.setMovable(False)
         toolbar.setFloatable(False)
         toolbar.setAllowedAreas(QtCore.Qt.ToolBarArea.TopToolBarArea)
         toolbar.setIconSize(QtCore.QSize(24, 24))
+        navigation = getattr(canvas, 'toolbar', None)
+        if isinstance(navigation, QtWidgets.QToolBar):
+            toolbar.setMinimumHeight(navigation.sizeHint().height())
         toolbar.setStyleSheet("""
             QToolBar#mlpro-toolbar { background: transparent; border: 0; spacing: 0; }
             QToolBar#mlpro-toolbar QToolButton {
-                background: #287AB8; color: white; border: 0; padding: 3px;
+                background: transparent; color: white; border: 0; padding: 3px;
             }
             QToolBar#mlpro-toolbar QToolButton:hover { background: #1D5A88; }
             QToolBar#mlpro-toolbar QToolButton:disabled { background: #55778F; color: #E8EEF3; }
             QToolBar#mlpro-toolbar QComboBox,
             QToolBar#mlpro-toolbar QComboBox QLineEdit {
-                background: #287AB8; color: white; border: 0;
+                background: transparent; color: white; border: 0;
             }
             QToolBar#mlpro-toolbar QComboBox:disabled { background: #55778F; color: #E8EEF3; }
             QToolBar#mlpro-toolbar::separator {
-                background: #287AB8; border-right: 1px solid #D0E3F1; width: 3px;
+                background: transparent; border-right: 1px solid #D0E3F1; width: 3px;
             }
             QToolBar#mlpro-toolbar QToolButton#mlpro-logo-button {
-                background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-                                            stop:0 #287AB8, stop:0.36 white);
                 padding: 0 4px;
             }
             QToolBar#mlpro-toolbar QToolButton#mlpro-logo-button:hover { background: #DCEEFF; }
         """)
-        window.addToolBar(QtCore.Qt.ToolBarArea.TopToolBarArea, toolbar)
+        spacer_bar = QtWidgets.QToolBar(window)
+        spacer_bar.setMovable(False)
+        spacer_bar.setFloatable(False)
+        spacer_bar.setStyleSheet('QToolBar { background: transparent; border: 0; spacing: 0; }')
+        spacer = QtWidgets.QWidget(spacer_bar)
+        spacer.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Preferred
+        )
+        spacer_bar.addWidget(spacer)
+        spacer_bar.addWidget(toolbar)
+        window.addToolBar(QtCore.Qt.ToolBarArea.TopToolBarArea, spacer_bar)
+        canvas._mlpro_toolbar_spacer = spacer_bar
         canvas._mlpro_toolbar = toolbar
         tooltip_attribute = QtCore.Qt.WidgetAttribute.WA_AlwaysShowToolTips
         canvas._mlpro_tooltip_attribute = window.testAttribute(tooltip_attribute)
         window.setAttribute(tooltip_attribute)
-        spacer = QtWidgets.QWidget(toolbar)
-        spacer.setSizePolicy(
-            QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Preferred
-        )
-        toolbar.addWidget(spacer)
         toolbar.addAction(session.record_action)
         toolbar.addSeparator()
 
@@ -344,8 +354,10 @@ class PlotBackendqtagg(PlotBackend):
         )
         toolbar.addAction(documentation)
         logo = toolbar.widgetForAction(documentation)
+        toolbar.logo = logo
         logo.setObjectName('mlpro-logo-button')
         logo.setIconSize(QtCore.QSize(32, 32))
+        toolbar.setFixedWidth(toolbar.sizeHint().width())
         canvas._mlpro_settings_ordinals = WeakKeyDictionary()
         canvas._mlpro_settings_next_ordinal = 1
 
@@ -391,9 +403,11 @@ class PlotBackendqtagg(PlotBackend):
             )
             del canvas._mlpro_tooltip_attribute
             canvas.mpl_disconnect(canvas._mlpro_settings_click)
-            window.removeToolBar(toolbar)
-            toolbar.deleteLater()
             del canvas._mlpro_toolbar
+            spacer_bar = canvas._mlpro_toolbar_spacer
+            window.removeToolBar(spacer_bar)
+            spacer_bar.deleteLater()
+            del canvas._mlpro_toolbar_spacer
         dialog = getattr(canvas, '_mlpro_settings_dialog', None)
         if dialog is not None:
             dialog.close()
@@ -468,10 +482,8 @@ class PlotBackendqtagg(PlotBackend):
                 return
             state = tuple(
                 (
-                    settings, plot, settings.axes.get_title(), figure._mlpro_axes[settings.axes],
-                    any(hasattr(a, 'set_depthshade') for a in settings.axes.collections),
-                    any(getattr(a, '_mlpro_native_depth_floor', None) is not None
-                        for a in settings.axes.collections),
+                    settings, plot, settings.view, settings.axes.get_title(),
+                    figure._mlpro_axes[settings.axes],
                 )
                 for settings, plot in plots.items()
             )
@@ -597,7 +609,7 @@ class PlotBackendqtagg(PlotBackend):
             'show_grids': 'Show grid lines without changing axis decorations.',
             'show_legend': 'Show the legend. Hidden legends retain their entries.',
             'force_fg': 'Keep the figure above other windows while monitoring the stream.',
-            'show_statusbar': 'Show processed instances, completed refreshes and rolling FPS.',
+            'show_statusbar': 'Show instances, updates, frames, rolling FPS and refresh ratio.',
             'video_format': 'MP4 uses FFmpeg. GIF uses Pillow.',
             'video_aspect_ratio': 'Set the drawable canvas ratio or keep its current geometry.',
             'video_height': 'Choose the output height in pixels, independent of window size.',
@@ -844,33 +856,31 @@ class PlotBackendqtagg(PlotBackend):
                 option('max_instances_per_sec', 'Maximum IPS (≥0)',
                        p_parse=float)
         option('step_rate', 'Draw step (≥1)', p_parse=int)
-        if settings.view == settings.C_VIEW_ND:
+        views = p_plot.C_PLOT_VALID_VIEWS
+        if not views or settings.C_VIEW_ND in views or settings.view == settings.C_VIEW_ND:
             option('plot_horizon', 'Visible history', p_parse=int)
         if controls is not None and controls.settings is settings:
             option('step_size', 'Packets per step (≥1)', p_parse=int)
             if not controls.exhausted:
                 option('wait_at_end', 'Wait at natural exhaustion')
 
-        if owns_axes and axes.name == '3d':
+        if owns_axes and (not views or settings.C_VIEW_3D in views):
             layout = group(column, '3D Camera and Depth Shading')
             option('view_3d_projection', 'Camera projection',
                    [('Perspective', 'persp'), ('Orthographic', 'ortho')])
             option('view_3d_focal_length', 'Focal length (>0)', p_parse=float)
             option('view_3d_box_aspect', 'Box aspect (>0 each)',
                    p_parse=lambda value: tuple(map(float, value.split(','))) if value else None)
-            if any(hasattr(artist, 'set_depthshade') for artist in axes.collections):
-                option('view_3d_depthshade', 'Native depth shading',
-                       [('Native', None), ('On', True), ('Off', False)])
-            if any(getattr(artist, '_mlpro_native_depth_floor', None) is not None
-                   for artist in axes.collections):
-                option('view_3d_depthshade_minalpha', 'Minimum opacity (0–1)',
-                       p_parse=lambda value: float(value) if value else None)
+            option('view_3d_depthshade', 'Native depth shading',
+                   [('Native', None), ('On', True), ('Off', False)])
+            option('view_3d_depthshade_minalpha', 'Minimum opacity (0–1)',
+                   p_parse=lambda value: float(value) if value else None)
             option('view_3d_auto_rotate', 'Auto-rotate camera on refresh')
             for name in ('azim', 'elev', 'roll'):
                 option(f'view_3d_auto_rotate_{name}', f'{name.title()} increment',
                        p_parse=float)
 
-        if owns_axes and axes.name == '3d':
+        if owns_axes and (not views or settings.C_VIEW_3D in views):
             planes = group(column, '3D Plane Images')
             for slot, plane in enumerate(settings.view_3d_image_planes):
                 layout = group(planes, f'Plane {slot + 1}', p_nested=True)
@@ -895,13 +905,8 @@ class PlotBackendqtagg(PlotBackend):
 
         eligible = any(hasattr(plot, '_style_stream_markers')
                        for plot, (bound, _) in figure._mlpro_plots.items() if bound is settings)
-        if eligible and settings.view in (settings.C_VIEW_2D, settings.C_VIEW_3D):
-            points = group(column, f'{settings.view} Data Points')
-            layout = group(points, 'Temporal Fading', p_nested=True)
-            option('temporal_fading', 'Fade older visible observations')
-            option('fading_min_alpha', 'Oldest opacity factor (0–1)', p_parse=float)
-            option('fading_curve', 'Age curve', choices(('linear', 'exponential')))
-
+        if eligible:
+            points = group(column, '2D/3D Data Points')
             from matplotlib.colors import CSS4_COLORS, to_rgba
             from matplotlib.markers import MarkerStyle
 
@@ -934,6 +939,11 @@ class PlotBackendqtagg(PlotBackend):
                 option(
                     f'marker_{name}', label, p_parse=lambda value: float(value) if value else None
                 )
+            layout = group(points, 'Temporal Fading', p_nested=True)
+            option('temporal_fading', 'Fade older visible observations')
+            option('fading_min_alpha', 'Oldest opacity factor (0–1)', p_parse=float)
+            option('fading_curve', 'Age curve', choices(('linear', 'exponential')))
+
         for layer in ('background', 'foreground') if owns_figure else ():
             layout = group(column, f'{layer.title()} Image')
             name = f'{layer}_image'
@@ -965,9 +975,6 @@ class PlotBackendqtagg(PlotBackend):
                     entries = list(zip(('Maximum', 'High', 'Standard', 'Compact'),
                                        settings._video_choices[name]))
                 option(name, label, entries)
-            dimensions = QtWidgets.QLabel(panel)
-            dimensions.setObjectName('mlpro-recording-dimensions')
-            layout.addRow('Output size', dimensions)
 
         column.addStretch()
         p_scroll.setWidget(panel)
@@ -1034,6 +1041,44 @@ class PlotBackendqtagg(PlotBackend):
 
 # --------------------------------------------------------------------------------------------------
 # --------------------------------------------------------------------------------------------------
+class _MLProToolBar(QtWidgets.QToolBar if 'QtWidgets' in globals() else object):
+    """
+    Paint a continuous background on the native toolbar behind its controls.
+    """
+
+    logo = None
+
+# --------------------------------------------------------------------------------------------------
+    def paintEvent(self, event) -> None:
+        """
+        Paint Earth Blue through the menu and fade to white under the logo.
+
+        Parameters
+        ----------
+        event : QPaintEvent
+            Native Qt paint event.
+        """
+
+        # 1. Paint across the complete surface before drawing native toolbar details.
+        gradient = QtGui.QLinearGradient(0, 0, self.width(), 0)
+        blue = QtGui.QColor('#287AB8')
+        gradient.setColorAt(0, blue)
+        white = QtGui.QColor('white')
+        if self.logo is not None:
+            gradient.setColorAt(self.logo.x() / self.width(), blue)
+            white_start = (self.logo.x() + self.logo.width() * 0.45) / self.width()
+            gradient.setColorAt(min(1.0, white_start), white)
+        gradient.setColorAt(1, white)
+        with QtGui.QPainter(self) as painter:
+            painter.fillRect(self.rect(), gradient)
+        super().paintEvent(event)
+
+
+
+
+
+# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 class _QtFigureSession:
     """
     Own recording and visualization statistics for one native Qt figure.
@@ -1052,8 +1097,21 @@ class _QtFigureSession:
         self.window = self.canvas.manager.window
         self.statusbar = QtWidgets.QStatusBar(self.window)
         self.window.setStatusBar(self.statusbar)
-        self.labels = tuple(QtWidgets.QLabel(self.statusbar) for _ in range(3))
-        for label in self.labels:
+        tooltips = (
+            'Ordinary stream instances processed at this figure’s input boundary.',
+            'Logical plot updates admitted before refresh suppression.',
+            'Completed on-screen refreshes, including independent redraws.',
+            'Rolling frames per second over up to 25 completed refresh intervals.',
+            'Frames divided by Updates, as a percentage. Independent redraws can exceed 100%.',
+        )
+        self.labels = tuple(QtWidgets.QLabel(self.statusbar) for _ in tooltips)
+        for index, (label, tooltip) in enumerate(zip(self.labels, tooltips)):
+            if index:
+                separator = QtWidgets.QFrame(self.statusbar)
+                separator.setFrameShape(QtWidgets.QFrame.Shape.VLine)
+                separator.setFrameShadow(QtWidgets.QFrame.Shadow.Sunken)
+                self.statusbar.addWidget(separator)
+            label.setToolTip(tooltip)
             self.statusbar.addWidget(label)
         self.record_action = QtGui.QAction('Record', self.window)
         self.record_action.setObjectName('mlpro-record-action')
@@ -1066,6 +1124,7 @@ class _QtFigureSession:
         self._refresh_intervals = deque(maxlen=25)
         self._refresh_active = True
         self._refresh_fps = 0.0
+        self.updates = 0
         self.frames = 0
         self.instances = 0
         self.writer = None
@@ -1089,6 +1148,7 @@ class _QtFigureSession:
 
         # 1. Keep the existing canvas height when applying a fixed ratio.
         settings = self.figure._mlpro_settings
+        self.window.layout().activate()
         height = self.canvas.height()
         if self.statusbar.isHidden() == settings.show_statusbar:
             bar_height = self.statusbar.sizeHint().height()
@@ -1097,7 +1157,7 @@ class _QtFigureSession:
                 height_delta = bar_height if settings.show_statusbar else -bar_height
                 self.window.setFixedHeight(self.window.height() + height_delta)
 
-        if p_resize and self.writer is None and settings.video_aspect_ratio != 'Free':
+        if p_resize and self.writer is None:
             width_ratio, height_ratio = map(int, settings.video_aspect_ratio.split(':'))
             width = max(1, round(height * width_ratio / height_ratio))
             self.window.layout().activate()
@@ -1121,9 +1181,11 @@ class _QtFigureSession:
         host = getattr(self.figure, '_mlpro_host', None)
         instances = self.instances if getattr(host, '_has_plot_input_boundary', False) else 'N/A'
         fps = self._refresh_fps
-        for label, text in zip(
-            self.labels, (f'Instances: {instances}', f'Frames: {self.frames}', f'FPS: {fps:.1f}')
-        ):
+        ratio = f'{100 * self.frames / self.updates:.1f}%' if self.updates else 'N/A'
+        for label, text in zip(self.labels, (
+            f'Instances: {instances}', f'Updates: {self.updates}', f'Frames: {self.frames}',
+            f'FPS: {fps:.1f}', f'Refresh Ratio: {ratio}',
+        )):
             label.setText(text)
 
 
@@ -1143,7 +1205,7 @@ class _QtFigureSession:
             Output width and height in encoder pixels.
         """
 
-        # 1. Resolve the fixed preset or align the free width for the current format.
+        # 1. Resolve the fixed preset for the selected aspect ratio.
         settings = self.figure._mlpro_settings
         height = settings.video_height if p_height is None else p_height
         ratio = settings.video_aspect_ratio
@@ -1152,11 +1214,7 @@ class _QtFigureSession:
             return widths[settings._video_choices['video_height'].index(height)], height
         if ratio == '4:3':
             return height * 4 // 3, height
-        if ratio == '1:1':
-            return height, height
-        alignment = 2 if settings.video_format == 'MP4' else 1
-        width = round(height * self.canvas.width() / max(1, self.canvas.height()) / alignment)
-        return max(1, width) * alignment, height
+        return height, height
 
 
 # --------------------------------------------------------------------------------------------------
@@ -1171,16 +1229,13 @@ class _QtFigureSession:
             return
         scroll = dialog.findChild(QtWidgets.QScrollArea)
         form = scroll.widget() if scroll is not None else None
-        dimensions = form.findChild(QtWidgets.QLabel, 'mlpro-recording-dimensions') if form else None
-        if dimensions is None:
+        if form is None or form.findChild(QtWidgets.QComboBox, 'video_height') is None:
             return
 
         # 2. Reconcile choices without reconstructing the editor.
         settings = self.figure._mlpro_settings
         if settings is None:
             return
-        width, height = self._recording_size if self.writer is not None else self._frame_size()
-        dimensions.setText(f'{width} × {height} px')
         for name in settings._video_choices:
             field = form.findChild(QtWidgets.QComboBox, name)
             field.setEnabled(self.writer is None)
@@ -1280,6 +1335,11 @@ class _QtFigureSession:
             with NamedTemporaryFile(dir=target.parent, suffix=target.suffix, delete=False) as file:
                 temporary = Path(file.name)
             dpi = height / self.figure.get_figheight()
+            if extension == 'mp4':
+                # The native writer converts aligned pixels to inches and truncates on return.
+                dpi = max(1, round(dpi))
+                while width / dpi * dpi < width or height / dpi * dpi < height:
+                    dpi += 1
             self._export_geometry = ((width + 0.125) / dpi, (height + 0.125) / dpi)
             def setup_writer():
                 writer.setup(fig=self.figure, outfile=temporary, dpi=dpi)
@@ -1298,7 +1358,6 @@ class _QtFigureSession:
 
         # 3. Freeze the drawable geometry and the recording choices.
         self.writer = writer
-        self._recording_size = width, height
         self._temporary = temporary
         self._target = target
         self._captured = 0

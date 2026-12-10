@@ -42,10 +42,11 @@
 ## -- 2025-03-19  1.7.2     DA       Corrections in method Property.set()
 ## -- 2025-09-10  1.8.0     DA       - Refactoring: renaming time_stamp to tstamp
 ## --                                - Added parent class TStamp to Property
+# -- 2026-12-10  1.8.1     DA       Count one composite plot update per shared figure
 ## -------------------------------------------------------------------------------------------------
 
 """
-Ver. 1.8.0 (2025-09-10)
+Ver. 1.8.1 (2026-12-10)
 
 This module provides a systematics for enriched managed properties. MLPro's enriched properties
 store any data like class attributes and they can be used like class attributes. They extend the
@@ -506,6 +507,10 @@ class Properties (Plottable, Renormalizable):
         if not self.get_visualization(): return
 
         if ( self._plot_settings.detail_level > 0 ) and ( self._plot_settings.detail_level < self.plot_detail_level ): return
+
+        counted = self._count_plot_update(p_counted_figure=p_kwargs.get('_mlpro_counted_figure'))
+        if counted is not None:
+            p_kwargs['_mlpro_counted_figure'] = counted
 
         for (prop, link) in self.get_properties().values():
             if not link: 

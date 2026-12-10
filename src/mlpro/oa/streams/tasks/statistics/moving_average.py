@@ -11,10 +11,11 @@
 # -- 2025-07-11  1.2.0     DA       Class MovingAverage: new parameter p_renormalize_plot_data
 # -- 2026-12-08  1.2.1     DA       Exclude control packets from moving-average plotting
 # -- 2026-12-09  1.2.2     DA       Map retained ND observations to their numeric feature indices
+# -- 2026-12-10  1.2.3     DA       Count the shared crosshair as part of the task plot update
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 1.2.2 (2026-12-09)
+Ver. 1.2.3 (2026-12-10)
 
 Ths module provides the class MovingAverage calculating the moving average of incomming new and
 outdated instances.
@@ -192,6 +193,7 @@ class MovingAverage(OAStreamTask, Properties):
         OAStreamTask.update_plot(self, p_instances=instances, **p_kwargs)
 
         if self.get_plot_settings().view != PlotSettings.C_VIEW_ND:
+            p_kwargs['_mlpro_counted_figure'] = self._figure
             self.crosshair.update_plot(p_instances=p_instances, **p_kwargs)
 
 

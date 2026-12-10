@@ -88,10 +88,11 @@
 # --                                - inactive visualization redirects all api methods to _disabled()
 # --                                - checks for active visualization removed from numerous methods
 # --                                - Persist canvas, plane, depth and marker settings
+# -- 2026-12-10  3.10.0    DA       Persist fixed framing and count logical Qt plot updates
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 3.9.0 (2026-12-09)
+Ver. 3.10.0 (2026-12-10)
 
 This module provides various classes related to data plotting.
 
@@ -236,7 +237,7 @@ class PlotSettings(KWArgs):
     p_fading_min_alpha : float, optional
         Opacity multiplier for the oldest observation. Defaults to 0.1.
     p_fading_curve : {'linear', 'exponential'}, optional
-        Normalized age weighting. Defaults to 'linear'.
+        Normalized age weighting. Defaults to 'exponential'.
     p_marker_shape : str or None, optional
         Native named marker. None uses the data plot's semantic marker.
     p_marker_size, p_marker_edge_width : float or None, optional
@@ -246,9 +247,9 @@ class PlotSettings(KWArgs):
     p_marker_edge_color, p_marker_fill_color : color or None, optional
         Native edge and fill colors. None uses the semantic color.
     p_show_statusbar : bool, optional
-        Show instance count, completed refresh count and rolling refresh rate in Qt. Default True.
+        Show instances, plot updates, refreshes, rolling FPS and refresh ratio in Qt. Default True.
     p_video_format, p_video_aspect_ratio : str, optional
-        Native recording format and canvas aspect ratio. Defaults are 'MP4' and 'Free'.
+        Native recording format and canvas aspect ratio. Defaults are 'MP4' and '16:9'.
     p_video_height, p_video_fps, p_video_crf : int, optional
         Recording height in pixels, nominal playback rate and MP4 compression quality.
         Defaults are 1080 pixels high, 25 frames per second and CRF 18.
@@ -314,7 +315,7 @@ class PlotSettings(KWArgs):
 
     _video_choices = {
         'video_format': ('MP4', 'GIF'),
-        'video_aspect_ratio': ('Free', '4:3', '16:9', '1:1'),
+        'video_aspect_ratio': ('4:3', '16:9', '1:1'),
         'video_height': (480, 720, 1080, 1440, 2160, 4320),
         'video_fps': (15, 25, 30, 60),
         'video_crf': (12, 18, 23, 28),
@@ -398,7 +399,7 @@ class PlotSettings(KWArgs):
         p_3d_depthshade_minalpha: float | None = None,
         p_temporal_fading: bool = False,
         p_fading_min_alpha: float = 0.1,
-        p_fading_curve: str = 'linear',
+        p_fading_curve: str = 'exponential',
         p_marker_shape: str | None = None,
         p_marker_size: float | None = None,
         p_marker_alpha: float | None = None,
@@ -407,7 +408,7 @@ class PlotSettings(KWArgs):
         p_marker_fill_color: object = None,
         p_show_statusbar: bool = True,
         p_video_format: str = 'MP4',
-        p_video_aspect_ratio: str = 'Free',
+        p_video_aspect_ratio: str = '16:9',
         p_video_height: int = 1080,
         p_video_fps: int = 25,
         p_video_crf: int = 18,
@@ -716,7 +717,10 @@ class PlotSettings(KWArgs):
                             p_value=saved[name], p_restore=True
                         )
                     else:
-                        self._set_option(p_name=name, p_value=saved[name])
+                        value = saved[name]
+                        if name == 'video_aspect_ratio' and value == 'Free':
+                            value = '16:9'
+                        self._set_option(p_name=name, p_value=value)
                 except (ParamError, OverflowError):
                     continue
 
@@ -1890,6 +1894,15 @@ class Plottable:
 
         # 2. Update the affected figure, axes and data artists on the GUI thread.
         for figure in figures:
+            if p_name.startswith('view_3d_') and settings.axes.name != '3d':
+                continue
+            if p_name == 'plot_horizon' and settings.view != PlotSettings.C_VIEW_ND:
+                continue
+            if p_name.startswith(('marker_', 'fading_', 'temporal_')) and (
+                settings.view == PlotSettings.C_VIEW_ND
+            ):
+                continue
+
             if figure._mlpro_settings is settings:
                 session = getattr(figure, '_mlpro_qt_session', None)
                 if session is not None and (p_name in settings._video_choices
@@ -2047,7 +2060,10 @@ class Plottable:
             return
 
 
-        # 3 Call of all required plot methods
+        # 3. Count an admitted update before deciding whether it warrants a refresh.
+        self._count_plot_update(p_counted_figure=p_kwargs.pop('_mlpro_counted_figure', None))
+
+        # 4. Call the update method for the active view.
         view = self._plot_settings.view
         result = self._plot_methods[view][1](p_settings=self._plot_settings, **p_kwargs)
         self._plot_settings._refresh_required = (
@@ -2055,9 +2071,36 @@ class Plottable:
         )
 
 
-        # 4 The last plotting object for the figure refreshs the plot
+        # 5. Let the last registered object refresh the figure.
         if self._plot_settings.is_last_registered(p_plot_obj=self):
             self.refresh_plot()
+
+
+# --------------------------------------------------------------------------------------------------
+    def _count_plot_update(self, p_counted_figure: Figure | None) -> Figure | None:
+        """
+        Count a logical Qt update and identify its figure for delegates.
+
+        Parameters
+        ----------
+        p_counted_figure : Figure or None
+            Figure already credited by the caller for this update.
+
+        Returns
+        -------
+        Figure or None
+            Figure credited here or the caller's figure when this plot has no Qt session.
+        """
+
+        # 1. Count independent figures and suppress delegation on the same figure.
+        figure = getattr(self, '_figure', None)
+        if figure is not p_counted_figure:
+            session = getattr(figure, '_mlpro_qt_session', None)
+            if session is not None:
+                session.updates += 1
+                session.update_status()
+                return figure
+        return p_counted_figure
 
 
 # --------------------------------------------------------------------------------------------------

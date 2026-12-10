@@ -8,18 +8,21 @@
 # -- 2026-12-07  1.0.0     DA       Demonstrate interactive stream plots with Qt
 # -- 2026-12-08  1.1.0     DA       Demonstrate restored settings and native workflow actions
 # -- 2026-12-09  1.2.0     DA       Demonstrate figure recording and status metrics
+# -- 2026-12-10  1.2.1     DA       Explain fixed framing, mode settings and the five status metrics
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 1.2.0 (2026-12-09)
+Ver. 1.2.1 (2026-12-10)
 
 Explore a finite stream with a 3D master plot and a separate history window.
 
 Open Plot settings on either MLPro toolbar to choose the Video Recording resolution and
-aspect ratio. Click Record,
+fixed aspect ratio. Click Record,
 choose a destination, then Play or Step through the source. Stop saves that figure, and natural
 exhaustion finishes both figures after their final refresh. The status bar shows processed
-instances, actual refreshes and rolling FPS. Restart to inspect restored preferences.
+instances, plot updates, visible refreshes, rolling FPS and refresh ratio.
+Configure marker fading and other view-specific settings before the first observation.
+Restart to inspect restored preferences.
 """
 
 # 3rd party imports

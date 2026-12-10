@@ -152,7 +152,11 @@ With the Qt status bar enabled, a workflow figure counts ordinary new entries at
 after successful processing. A task with its own figure counts entries at its resolved task input.
 Tasks sharing the workflow figure do not count their downstream deliveries again. Obsolete
 entries and control packets, including end of stream, do not increase the count.
-The status bar also shows completed refreshes and the rolling rate over up to 25 intervals.
+Updates counts admitted plot calls even when the refresh ceiling suppresses a draw. Comparing
+Updates with Instances shows how often the algorithm requests a plot. Frames counts visible
+refreshes, and Refresh Ratio shows Frames divided by Updates as a percentage. The ratio is
+unavailable before the first update and can exceed 100% after independent redraws.
+The status bar also shows the rolling refresh rate over up to 25 intervals.
 Pause freezes the rate. Play or a new Step starts a fresh measurement window, and
 synchronous recording contributes to the measured intervals.
 

@@ -109,10 +109,11 @@
 # --                                - Count stream input and finalize recordings at safe boundaries
 # --                                - Trim ND histories in place and avoid redundant limit scans
 # --                                - Scope rolling FPS to active workflow playback and stepping
+# -- 2026-12-10  3.9.1     DA       Guard inactive marker setting edits
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 3.9.0 (2026-12-09)
+Ver. 3.9.1 (2026-12-10)
 
 This module provides classes for standardized data stream processing.
 
@@ -1651,7 +1652,9 @@ class StreamTask(Task):
         settings = self._plot_settings
         if p_name == 'plot_horizon' and settings.view == PlotSettings.C_VIEW_ND:
             self._apply_nd_horizon()
-        elif p_name == 'dark_mode' or p_name.startswith(('marker_', 'fading_', 'temporal_')):
+        elif settings.view in (PlotSettings.C_VIEW_2D, PlotSettings.C_VIEW_3D) and (
+            p_name == 'dark_mode' or p_name.startswith(('marker_', 'fading_', 'temporal_'))
+        ):
             artist_name = '_plot_3d_plot' if settings.view == PlotSettings.C_VIEW_3D else (
                 '_plot_2d_plot'
             )

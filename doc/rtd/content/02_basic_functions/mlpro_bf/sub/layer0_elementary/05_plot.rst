@@ -142,8 +142,8 @@ marker preview or named color swatch. **Default** restores semantic styling. An 
 custom color remains available as **Current**.
 
 With ``p_temporal_fading=True``, the newest displayed 2D or 3D stream observation has full marker
-opacity and the oldest uses the minimum opacity factor (default 0.1). The default linear curve
-and optional exponential curve interpolate over visible append order after removal and retention.
+opacity and the oldest uses the minimum opacity factor (default 0.1). The default exponential curve
+and optional linear curve interpolate over visible append order after removal and retention.
 A single observation has full marker opacity. The same native scatter stays in place when
 fading is toggled, so the open settings groups and scroll position stay in place. Native
 depth shading can be enabled independently in **3D Camera and Depth Shading**. Camera depth
@@ -165,8 +165,11 @@ Select the MLPro logo beside it to open the documentation. If the figure has ind
 settings, use the target selector to switch among configurations. The initial target follows the last axes you interacted
 with, or the figure host. Changes apply immediately to all plots sharing the selected settings.
 Appearance and Refresh and stream pacing start expanded. 3D Camera and Depth Shading,
-3D Plane Images, Video Recording and the Data Points groups start collapsed when applicable. Expand
-**2D Data Points** or **3D Data Points** to reach **Temporal Fading** and **Marker Style**.
+3D Plane Images, Video Recording and **2D/3D Data Points** start collapsed when applicable.
+The shared data points group contains collapsed **Marker Style** and **Temporal Fading** sections,
+in that order. Configure any eligible view before its first observation or after another view
+becomes active. The editor saves those settings and applies them when the relevant view is used.
+Native depth shading remains in **3D Camera and Depth Shading**.
 **Background Image**, **Foreground Image** and **Video Recording** appear last, in that order.
 All three start collapsed. Hover over a label, field,
 group toggle or toolbar action for defaults, units, special values and practical guidance.
@@ -179,8 +182,11 @@ size and the final-wait preference before exhaustion.
 
 The **Show status bar** switch controls the native metrics below the canvas.
 **Instances** counts ordinary new entries successfully processed at the figure's input boundary
-and shows N/A for plots without a stream input. **Frames** counts completed on-screen refreshes.
-**FPS** is the number of measured intervals divided by their elapsed time over the most recent
+and shows N/A for plots without a stream input. **Updates** counts admitted logical plot calls
+before refresh suppression. Comparing Updates with Instances shows how often an algorithm requests
+a plot update. **Frames** counts completed on-screen refreshes. **Refresh Ratio** divides Frames by
+Updates and displays the percentage. It is unavailable before the first update and can exceed
+100% when settings changes or a final pending draw add frames. **FPS** is the number of measured intervals divided by their elapsed time over the most recent
 25 completed refresh intervals. The first completion establishes the baseline. Synchronous
 recording time contributes to the interval. Pause freezes the value, and resuming starts a new
 window. Step measures only its admitted work. Hiding the bar preserves counts and sampling.
@@ -191,16 +197,13 @@ Open **Video Recording** in the figure host's settings to configure the output.
 
 - **Format** selects MP4 or animated GIF. MP4 requires an FFmpeg executable with the libx264 H.264
   encoder. GIF uses Pillow.
-- **Aspect ratio** defaults to **Free**, which keeps the current drawable geometry. The fixed
-  choices 4:3, 16:9 and 1:1 resize the drawable width while keeping its height.
+- **Aspect ratio** offers 4:3, 16:9 and 1:1 and defaults to 16:9. Selecting a ratio adjusts the
+  drawable width while keeping its height. Saved Free preferences reopen at 16:9.
 - **Resolution** offers 480p, 720p, 1080p (default), 1440p, 2160p and 4320p. At 16:9 the
   range extends from 854 × 480 to 7680 × 4320 (8K UHD), including 3840 × 2160 (4K UHD).
-  Fixed ratios determine the output width independently of window size. Free uses the
-  drawable canvas ratio and aligns the width for the encoder. The selected height stays
-  the same when the ratio changes. Each choice shows its effective pixel dimensions and name.
-  The list updates with the current aspect ratio, drawable size in Free mode, and format.
-  The Output size field shows the selected choice's dimensions. Older
-  DPI-only preferences start at 1080p.
+  The ratio determines the output width independently of window size. The selected height stays
+  the same when the ratio changes, and each choice shows its exact dimensions and name.
+  Older DPI-only preferences start at 1080p.
 - **Playback FPS** offers 15, 25, 30 and 60, with 25 as the default. MP4 uses the exact selected
   constant rate. GIF uses native delays quantized to 10 ms and can merge identical consecutive
   frames. GIF playback can also depend on the viewer.
@@ -225,6 +228,11 @@ For long or high-resolution recordings, MP4 avoids the GIF frame buffer.
    :alt: A Qt stream plot with recording controls, status metrics and video settings.
 
    A 3D stream plot and its figure-level video settings.
+
+.. figure:: images/qt-plot-settings-dark.png
+   :alt: Dark Qt plot with the continuous MLPro toolbar and five status metrics.
+
+   The same toolbar, editor and status bar in a dark Qt palette.
 
 The geometry JSON at ``~/mlpro-plot-settings/<script>.json`` stores accepted Qt settings edits
 and toolbar step-size changes. A task or workflow's type and supplied name identify its record

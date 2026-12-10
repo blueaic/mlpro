@@ -11,10 +11,11 @@
 # -- 2026-12-09  1.2.0     DA       Verify 2D and 3D fading and native marker choices
 # --                                - Verify ND histories and workflow recording boundaries
 # --                                - Verify the rolling refresh window during admitted steps
+# -- 2026-12-10  1.3.0     DA       Verify inactive settings and delegated update counts
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 1.2.0 (2026-12-09)
+Ver. 1.3.0 (2026-12-10)
 
 Verify plot ownership, automatic refresh and native Qt workflow interaction.
 """
@@ -757,16 +758,17 @@ def test_observation_fading_reuses_scatter(qt_demo, report_summary, p_view):
     assert getattr(workflow, artist_name) is scatter
     assert workflow._plot_inst_ids == [item.id for item in observations[1:4]]
     workflow._figure.canvas.draw()
-    assert np.allclose(np.sort(scatter.get_facecolors()[:, 3]), [0.05, 0.275, 0.5])
+    weight = (math.exp(-2) - math.exp(-4)) / (1 - math.exp(-4))
+    assert settings.fading_curve == 'exponential'
+    assert np.allclose(np.sort(scatter.get_facecolors()[:, 3]), [0.05, 0.05 + 0.45 * weight, 0.5])
 
     # 2. Remove an interior observation and add one at the end of the retained order.
-    workflow._edit_plot_option(p_name='fading_curve', p_value='exponential')
+    workflow._edit_plot_option(p_name='fading_curve', p_value='linear')
     middle, newest = observations[2], observations[4]
     workflow.update_plot(p_instances={middle.id: ('-', middle), newest.id: ('+', newest)})
     assert workflow._plot_inst_ids == [observations[i].id for i in (1, 3, 4)]
-    weight = (math.exp(-2) - math.exp(-4)) / (1 - math.exp(-4))
     workflow._figure.canvas.draw()
-    assert np.allclose(np.sort(scatter.get_facecolors()[:, 3]), [0.05, 0.05 + 0.45 * weight, 0.5])
+    assert np.allclose(np.sort(scatter.get_facecolors()[:, 3]), [0.05, 0.275, 0.5])
 
     # 3. Toggle fading and style while retaining the same scatter and limits.
     axes = settings.axes
@@ -839,7 +841,7 @@ def test_qt_data_point_choices_and_eligibility(qt_demo, report_summary):
         return {widget.text(): widget for widget in dialog.findChildren(QtWidgets.QToolButton)}
 
     groups_3d = groups()
-    parent = groups_3d['3D Data Points']
+    parent = groups_3d['2D/3D Data Points']
     fading = groups_3d['Temporal Fading']
     styling = groups_3d['Marker Style']
     assert not parent.isChecked() and not fading.isVisible() and not styling.isVisible()
@@ -881,9 +883,9 @@ def test_qt_data_point_choices_and_eligibility(qt_demo, report_summary):
         task.init_plot(p_figure=figure, p_plot_settings=other)
         try:
             selector.setCurrentIndex(selector.findData(other))
-            assert '3D Data Points' not in groups()
-            for name in ('2D Data Points', 'Temporal Fading', 'Marker Style'):
-                assert (name in groups()) == (view == '2D')
+            assert '2D/3D Data Points' in groups()
+            assert '3D Camera and Depth Shading' in groups()
+            assert list(groups()).index('Marker Style') < list(groups()).index('Temporal Fading')
         finally:
             task.remove_plot(p_refresh=False)
     selector.setCurrentIndex(selector.findData(settings))
@@ -1104,3 +1106,124 @@ def test_nd_history_numeric_features_and_renormalization(
 
     report_summary('ND history and renormalization', '3 retained samples, 2 numeric features',
                    'Native lines, exact limits, source column indices and retention verified')
+
+
+# --------------------------------------------------------------------------------------------------
+def test_preconfigure_stream_modes_before_data(qt_demo, report_summary):
+    """
+    Persist inactive view settings and apply them after first-data view selection.
+    """
+
+    from matplotlib.backends.qt_compat import QtWidgets
+    from mlpro.bf.streams import StreamTask
+    from mlpro.bf.various import Log
+
+    task = StreamTask(p_name='Mode settings', p_visualize=True, p_logging=Log.C_LOG_NOTHING)
+    settings = PlotSettings(p_view='2D')
+    task.init_plot(p_plot_settings=settings)
+    try:
+        figure = task._figure
+        session = figure._mlpro_qt_session
+        task._plot_backend._show_settings(p_plot=task)
+        dialog = figure.canvas._mlpro_settings_dialog
+        assert dialog.findChild(QtWidgets.QLineEdit, 'plot_horizon') is not None
+        projection = dialog.findChild(QtWidgets.QComboBox, 'view_3d_projection')
+        assert projection is not None
+        frames = session.frames
+        projection.setCurrentIndex(projection.findData('ortho'))
+        task._edit_plot_option(p_name='view_3d_depthshade', p_value=True)
+        task._edit_plot_option(p_name='plot_horizon', p_value=17)
+        assert session.frames == frames and settings.axes.name != '3d'
+
+        item = next(qt_demo._iterator)
+        task.update_plot(p_instances={item.id: ('+', item)})
+        assert settings.view == '3D' and settings.axes.name == '3d'
+        assert task._plot_3d_plot.get_depthshade()
+        assert settings.axes._focal_length == float('inf')
+        assert session.updates == 1
+        config, key = settings._plot_config
+        saved = PlotSettings(p_view='ND')
+        saved._restore_options(p_config=config, p_key=key)
+        assert saved.plot_horizon == 17 and saved.view_3d_projection == 'ortho'
+    finally:
+        task.remove_plot(p_refresh=False)
+
+    report_summary('Mode settings before data', '2D to automatic 3D selection',
+                   'Stored 3D settings activated and inactive ND setting persisted')
+
+
+# --------------------------------------------------------------------------------------------------
+def test_shared_and_delegated_update_metrics(qt_demo, monkeypatch, report_summary):
+    """
+    Count one composite update and distinct calls on shared and independent figures.
+    """
+
+    from mlpro.bf.various import Log
+    from mlpro.oa.streams.tasks.statistics.moving_average import MovingAverage
+
+    workflow = qt_demo.get_workflow()
+    figure = workflow._figure
+    session = figure._mlpro_qt_session
+    history = workflow.get_tasks()[0]
+    history_session = history._figure._mlpro_qt_session
+    average = MovingAverage(p_visualize=True, p_logging=Log.C_LOG_NOTHING)
+    average.init_plot(p_figure=figure, p_plot_settings=workflow.get_plot_settings())
+    try:
+        # 1. Delegate through the real crosshair wrapper without requiring computed coordinates.
+        methods = average.crosshair._plot_methods
+        initialize, _, remove = methods['3D']
+        monkeypatch.setitem(methods, '3D', (initialize, lambda **p_kwargs: False, remove))
+        item = next(qt_demo._iterator)
+        packet = {item.id: ('+', item)}
+        start = session.updates
+        average.update_plot(p_instances=packet)
+        assert session.updates == start + 1
+        workflow.update_plot(p_instances=packet)
+        history.update_plot(p_instances=packet)
+        assert session.updates == start + 2 and history_session.updates == 1
+
+        # 2. Intercept an exhaustion packet before update dispatch.
+        eos = InstanceEOS()
+        average.update_plot(p_instances={eos.id: ('+', eos)})
+        assert session.updates == start + 2
+    finally:
+        average.remove_plot(p_refresh=False)
+
+    report_summary('Shared update accounting', 'Workflow, crosshair delegate and separate history',
+                   'Verified one count per admitted call and no count for end of stream')
+
+
+# --------------------------------------------------------------------------------------------------
+def test_preconfigured_history_applies_after_nd_selection(qt_demo, report_summary):
+    """
+    Apply the preselected history horizon when the first packet selects ND.
+    """
+
+    from mlpro.bf.math import Element, ESpace
+    from mlpro.bf.streams import Feature, Instance, StreamTask
+    from mlpro.bf.various import Log
+
+    task = StreamTask(p_name='ND settings', p_visualize=True, p_logging=Log.C_LOG_NOTHING)
+    settings = PlotSettings(p_view='2D')
+    task.init_plot(p_plot_settings=settings)
+    try:
+        task._edit_plot_option(p_name='plot_horizon', p_value=2)
+        task._edit_plot_option(p_name='marker_shape', p_value='o')
+        space = ESpace()
+        for index in range(4):
+            space.add_dim(Feature(p_name_short=f'x{index}', p_logging=Log.C_LOG_NOTHING))
+        for index in range(4):
+            data = Element(p_set=space)
+            data.set_values(p_values=[index, index + 1, index + 2, index + 3])
+            observation = Instance(p_feature_data=data, p_tstamp=index)
+            observation.set_id(p_id=index)
+            task.update_plot(p_instances={index: ('+', observation)})
+        assert settings.view == 'ND'
+        assert settings.axes.get_xlim() == (2, 3)
+        assert len(settings.axes.lines) == 4 and not settings.axes.collections
+        assert settings.marker_shape == 'o'
+    finally:
+        task.remove_plot(p_refresh=False)
+
+    report_summary('Preconfigured ND horizon', 'Automatic 2D-to-ND transition',
+                   'Saved horizon applied and point style kept inactive')

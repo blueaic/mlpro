@@ -59,10 +59,11 @@
 # -- 2026-10-06  2.0.0     DA       Refactoring and extension
 # -- 2026-11-15  2.1.0     DA       New constant ClusterAction.C_RESULT_SCOPE_NONZERO
 # -- 2026-12-08  2.1.1     DA       Exclude control packets from cluster plotting
+# -- 2026-12-10  2.1.2     DA       Count delegated cluster plots as one update per figure
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 2.1.1 (2026-12-08)
+Ver. 2.1.2 (2026-12-10)
 
 This module provides a template class for online cluster analysis.
 """
@@ -330,6 +331,10 @@ class ClusterAnalyzer(OAStreamTask, ClusterActions):
         # 1. Guard the resolved input while preserving arguments to cluster artists.
         if self._get_data_plot_packet(p_instances=p_instances) is None:
             return
+
+        counted = self._count_plot_update(p_counted_figure=p_kwargs.get('_mlpro_counted_figure'))
+        if counted is not None:
+            p_kwargs['_mlpro_counted_figure'] = counted
 
         for cluster in self.clusters.values():
             cluster.update_plot(p_instances=p_instances, **p_kwargs)
