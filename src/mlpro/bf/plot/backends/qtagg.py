@@ -839,15 +839,13 @@ class PlotBackendqtagg(PlotBackend):
                 option('max_instances_per_sec', 'Maximum IPS (≥0)',
                        p_parse=float)
         option('step_rate', 'Draw step (≥1)', p_parse=int)
-        views = p_plot.C_PLOT_VALID_VIEWS
-        if not views or settings.C_VIEW_ND in views or settings.view == settings.C_VIEW_ND:
-            option('plot_horizon', 'Visible history', p_parse=int)
+        option('plot_horizon', 'Visible history', p_parse=int)
         if controls is not None and controls.settings is settings:
             option('step_size', 'Packets per step (≥1)', p_parse=int)
             if not controls.exhausted:
                 option('wait_at_end', 'Wait at natural exhaustion')
 
-        if owns_axes and (not views or settings.C_VIEW_3D in views):
+        if owns_axes:
             layout = group(column, '3D Camera and Depth Shading')
             option('view_3d_projection', 'Camera projection',
                    [('Perspective', 'persp'), ('Orthographic', 'ortho')])
@@ -863,7 +861,7 @@ class PlotBackendqtagg(PlotBackend):
                 option(f'view_3d_auto_rotate_{name}', f'{name.title()} increment',
                        p_parse=float)
 
-        if owns_axes and (not views or settings.C_VIEW_3D in views):
+        if owns_axes:
             planes = group(column, '3D Plane Images')
             for slot, plane in enumerate(settings.view_3d_image_planes):
                 layout = group(planes, f'Plane {slot + 1}', p_nested=True)
@@ -886,46 +884,43 @@ class PlotBackendqtagg(PlotBackend):
                           lambda value, k=key, write=set_plane: write(value, p_key=k),
                           choices(values) if values else None, parse)
 
-        eligible = any(hasattr(plot, '_style_stream_markers')
-                       for plot, (bound, _) in figure._mlpro_plots.items() if bound is settings)
-        if eligible:
-            points = group(column, '2D/3D Data Points')
-            from matplotlib.colors import CSS4_COLORS, to_rgba
-            from matplotlib.markers import MarkerStyle
+        points = group(column, '2D/3D Data Points')
+        from matplotlib.colors import CSS4_COLORS, to_rgba
+        from matplotlib.markers import MarkerStyle
 
-            layout = group(points, 'Marker Style', p_nested=True)
-            ink = panel.palette().color(QtGui.QPalette.ColorRole.Text)
-            symbols = [('Default', None)] + [
-                (name.replace('_', ' ').capitalize(), symbol, _marker_icon(symbol, ink))
-                for symbol, name in MarkerStyle.markers.items()
-                if isinstance(symbol, str) and symbol not in ('', ' ', 'None', 'none')
-            ]
-            colors = [('Default', None)]
-            for name in sorted(CSS4_COLORS):
-                rgba = to_rgba(name)
-                colors.append((name, rgba, _color_icon(p_rgba=rgba)))
-            for key, label, standard, make_icon in (
-                ('marker_shape', 'Shape', symbols, lambda value: _marker_icon(value, ink)),
-                ('marker_edge_color', 'Edge color', colors, _color_icon),
-                ('marker_fill_color', 'Fill color', colors, _color_icon),
-            ):
-                value = getattr(settings, key)
-                entries = standard
-                if all(value != item[1] for item in standard):
-                    entries = [*standard, (f'Current ({value})', value, make_icon(value))]
-                option(key, label, entries)
-            for name, label in (
-                ('size', 'Marker size (>0)'),
-                ('alpha', 'Marker opacity (0–1)'),
-                ('edge_width', 'Edge width (≥0)'),
-            ):
-                option(
-                    f'marker_{name}', label, p_parse=lambda value: float(value) if value else None
-                )
-            layout = group(points, 'Temporal Fading', p_nested=True)
-            option('temporal_fading', 'Fade older visible observations')
-            option('fading_min_alpha', 'Oldest opacity factor (0–1)', p_parse=float)
-            option('fading_curve', 'Age curve', choices(('linear', 'exponential')))
+        layout = group(points, 'Marker Style', p_nested=True)
+        ink = panel.palette().color(QtGui.QPalette.ColorRole.Text)
+        symbols = [('Default', None)] + [
+            (name.replace('_', ' ').capitalize(), symbol, _marker_icon(symbol, ink))
+            for symbol, name in MarkerStyle.markers.items()
+            if isinstance(symbol, str) and symbol not in ('', ' ', 'None', 'none')
+        ]
+        colors = [('Default', None)]
+        for name in sorted(CSS4_COLORS):
+            rgba = to_rgba(name)
+            colors.append((name, rgba, _color_icon(p_rgba=rgba)))
+        for key, label, standard, make_icon in (
+            ('marker_shape', 'Shape', symbols, lambda value: _marker_icon(value, ink)),
+            ('marker_edge_color', 'Edge color', colors, _color_icon),
+            ('marker_fill_color', 'Fill color', colors, _color_icon),
+        ):
+            value = getattr(settings, key)
+            entries = standard
+            if all(value != item[1] for item in standard):
+                entries = [*standard, (f'Current ({value})', value, make_icon(value))]
+            option(key, label, entries)
+        for name, label in (
+            ('size', 'Marker size (>0)'),
+            ('alpha', 'Marker opacity (0–1)'),
+            ('edge_width', 'Edge width (≥0)'),
+        ):
+            option(
+                f'marker_{name}', label, p_parse=lambda value: float(value) if value else None
+            )
+        layout = group(points, 'Temporal Fading', p_nested=True)
+        option('temporal_fading', 'Fade older visible observations')
+        option('fading_min_alpha', 'Oldest opacity factor (0–1)', p_parse=float)
+        option('fading_curve', 'Age curve', choices(('linear', 'exponential')))
 
         for layer in ('background', 'foreground') if owns_figure else ():
             layout = group(column, f'{layer.title()} Image')
