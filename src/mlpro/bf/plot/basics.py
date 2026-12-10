@@ -835,10 +835,7 @@ class PlotSettings(KWArgs):
             True, if the specified plotting object was the last one registering. False otherwise.
         """
 
-        try:
-            return p_plot_obj == self._last_registered
-        except:
-            return False
+        return p_plot_obj == self._last_registered
 
 
 # --------------------------------------------------------------------------------------------------
