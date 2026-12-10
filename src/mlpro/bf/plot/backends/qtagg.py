@@ -308,12 +308,12 @@ class PlotBackendqtagg(PlotBackend):
         menu_icon = QtGui.QPixmap(26, 26)
         menu_icon.fill(QtCore.Qt.GlobalColor.transparent)
         with QtGui.QPainter(menu_icon) as painter:
-            pen = QtGui.QPen(QtCore.Qt.GlobalColor.black, 2.0)
+            pen = QtGui.QPen(QtCore.Qt.GlobalColor.black, 1.5)
             pen.setCapStyle(QtCore.Qt.PenCapStyle.RoundCap)
             painter.setPen(pen)
             painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
             for y in (6, 13, 20):
-                painter.drawLine(3, y, 23, y)
+                painter.drawLine(QtCore.QLineF(3, y + 0.5, 23, y + 0.5))
         button.setIcon(QtGui.QIcon(menu_icon))
         button.setIconSize(QtCore.QSize(26, 26))
         button.setObjectName('mlpro-plot-settings-button')
