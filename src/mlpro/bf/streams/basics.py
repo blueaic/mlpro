@@ -1680,30 +1680,40 @@ class StreamTask(Task):
         color = self._stream_marker_color()
         if not isinstance(color, str):
             color = to_rgba(color)
-        style = (
+        static_style = (
             color,
             *(getattr(settings, name) for name in settings._optional_styles[1:]),
-            (len(self._plot_inst_ids), settings.fading_min_alpha, settings.fading_curve)
-            if settings.temporal_fading else None,
         )
-        if style == getattr(p_artist, '_mlpro_scatter_style', None):
+        fading = (len(self._plot_inst_ids), settings.fading_min_alpha, settings.fading_curve) \
+            if settings.temporal_fading else None
+        style = static_style, fading
+        previous = getattr(p_artist, '_mlpro_scatter_style', None)
+        if style == previous:
             return
 
-        import numpy as np
-        from matplotlib import rcParams
-        from matplotlib.markers import MarkerStyle
+        # Set geometry and base colors only when the static style changes.
+        if previous is None or static_style != previous[0]:
+            from matplotlib import rcParams
+            from matplotlib.markers import MarkerStyle
 
-        marker = MarkerStyle(settings.marker_shape or '+')
-        p_artist.set_paths([marker.get_path().transformed(marker.get_transform())])
-        p_artist.set_sizes([(settings.marker_size or 4) ** 2])
-        width = settings.marker_edge_width
-        p_artist.set_linewidths([rcParams['lines.markeredgewidth'] if width is None else width])
-        opacity = settings.marker_alpha
-        edge = to_rgba(settings.marker_edge_color or color, alpha=opacity)
-        face = to_rgba(settings.marker_fill_color or color, alpha=opacity)
+            marker = MarkerStyle(settings.marker_shape or '+')
+            p_artist.set_paths([marker.get_path().transformed(marker.get_transform())])
+            p_artist.set_sizes([(settings.marker_size or 4) ** 2])
+            width = settings.marker_edge_width
+            p_artist.set_linewidths([rcParams['lines.markeredgewidth'] if width is None else width])
+            opacity = settings.marker_alpha
+            p_artist._mlpro_scatter_colors = (
+                to_rgba(settings.marker_edge_color or color, alpha=opacity),
+                to_rgba(settings.marker_fill_color or color, alpha=opacity),
+                marker.is_filled(),
+            )
+
+        edge, face, filled = p_artist._mlpro_scatter_colors
 
         # 2. Multiply point opacity by retained age only when fading is enabled.
-        if settings.temporal_fading and len(self._plot_inst_ids) > 1:
+        if fading is not None and fading[0] > 1:
+            import numpy as np
+
             age = np.linspace(1., 0., num=len(self._plot_inst_ids))
             end = np.exp(-4)
             weight = 1 - age if settings.fading_curve == 'linear' else (
@@ -1717,8 +1727,8 @@ class StreamTask(Task):
                 return rgba
 
             edge, face = faded(edge), faded(face)
-        p_artist.set_facecolors(face if marker.is_filled() else edge)
-        p_artist.set_edgecolors(edge if marker.is_filled() else 'face')
+        p_artist.set_facecolors(face if filled else edge)
+        p_artist.set_edgecolors(edge if filled else 'face')
         p_artist._mlpro_scatter_style = style
 
 
@@ -1794,18 +1804,6 @@ class StreamTask(Task):
             y = feature_values[self._plot_feature_ids[1]]
 
             if inst_type == InstTypeNew:
-                if not self._plot_feature_ids:
-                    for feature_id, feature in enumerate(feature_data.get_related_set().get_dims()):
-                        if feature.get_base_set() in [
-                            Dimension.C_BASE_SET_R,
-                            Dimension.C_BASE_SET_N,
-                            Dimension.C_BASE_SET_Z,
-                        ]:
-                            self._plot_feature_ids.append(feature_id)
-
-                    if len(self._plot_feature_ids) != 2:
-                        raise Error('Data stream does not provide two numeric features')
-
                 self._plot_2d_xdata.append(x)
                 self._plot_2d_ydata.append(y)
                 self._plot_inst_ids.append(inst_id)
@@ -1928,7 +1926,7 @@ class StreamTask(Task):
                     self._plot_feature_ids.append(feature_id)
 
             if len(self._plot_feature_ids) < 3:
-                raise Error('Data stream does not provide two numeric features')
+                raise Error('Data stream does not provide three numeric features')
 
         # 3 Update plot data
         for inst_id, (inst_type, inst) in p_instances.items():
@@ -1939,18 +1937,6 @@ class StreamTask(Task):
             z = feature_values[self._plot_feature_ids[2]]
 
             if inst_type == InstTypeNew:
-                if not self._plot_feature_ids:
-                    for feature_id, feature in enumerate(feature_data.get_related_set().get_dims()):
-                        if feature.get_base_set() in [
-                            Dimension.C_BASE_SET_R,
-                            Dimension.C_BASE_SET_N,
-                            Dimension.C_BASE_SET_Z,
-                        ]:
-                            self._plot_feature_ids.append(feature_id)
-
-                    if len(self._plot_feature_ids) != 3:
-                        raise Error('Data stream does not provide three numeric features')
-
                 self._plot_3d_xdata.append(x)
                 self._plot_3d_ydata.append(y)
                 self._plot_3d_zdata.append(z)
