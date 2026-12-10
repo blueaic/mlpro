@@ -333,16 +333,20 @@ class PlotBackendqtagg(PlotBackend):
         documentation.triggered.connect(
             lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl('https://mlpro.readthedocs.io/'))
         )
-        toolbar.addAction(documentation)
-        logo = toolbar.widgetForAction(documentation)
+        logo = QtWidgets.QToolButton(toolbar)
+        logo.setDefaultAction(documentation)
         logo.setObjectName('mlpro-logo-button')
-        logo.setStyleSheet('QToolButton { padding: 0px; }')
-        logo_height = max(1, button.sizeHint().height() - (
-            logo.sizeHint().height() - logo.iconSize().height()
-        ))
+        logo.setFixedHeight(button.sizeHint().height())
+        logo_height = button.iconSize().height()
         logo.setIconSize(QtCore.QSize(
             round(logo_height * pixmap.width() / pixmap.height()), logo_height
         ))
+        logo.setAutoRaise(button.autoRaise())
+        logo_action = toolbar.addWidget(logo)
+        logo_action.setObjectName('mlpro-documentation-action')
+        logo_action.setIcon(icon)
+        logo_action.setToolTip(documentation.toolTip())
+        logo_action.triggered.connect(documentation.trigger)
         toolbar.setFixedWidth(toolbar.sizeHint().width())
         canvas._mlpro_settings_ordinals = WeakKeyDictionary()
         canvas._mlpro_settings_next_ordinal = 1
