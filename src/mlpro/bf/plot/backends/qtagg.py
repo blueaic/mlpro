@@ -324,7 +324,39 @@ class PlotBackendqtagg(PlotBackend):
         with as_file(files(__package__).joinpath('icon_transparent.png')) as icon_path:
             pixmap = QtGui.QPixmap(str(icon_path))
             icon = QtGui.QIcon(pixmap)
-        documentation = QtGui.QAction(icon, 'MLPro documentation', toolbar)
+        class LogoButton(QtWidgets.QToolButton):
+            def sizeHint(self):
+                height = button.sizeHint().height()
+                return QtCore.QSize(round(height * pixmap.width() / pixmap.height()), height)
+
+            def minimumSizeHint(self):
+                return self.sizeHint()
+
+            def resizeEvent(self, event):
+                super().resizeEvent(event)
+                height = event.size().height()
+                width = max(1, round(height * pixmap.width() / pixmap.height()))
+                if self.minimumWidth() != width:
+                    self.setFixedWidth(width)
+                    toolbar.setFixedWidth(toolbar.sizeHint().width())
+
+            def paintEvent(self, event):
+                painter = QtWidgets.QStylePainter(self)
+                option = QtWidgets.QStyleOptionToolButton()
+                self.initStyleOption(option)
+                option.icon = QtGui.QIcon()
+                painter.drawComplexControl(QtWidgets.QStyle.ComplexControl.CC_ToolButton, option)
+                painter.setRenderHint(QtGui.QPainter.RenderHint.SmoothPixmapTransform)
+                height = min(self.height(), self.width() * pixmap.height() / pixmap.width())
+                width = height * pixmap.width() / pixmap.height()
+                target = QtCore.QRectF(
+                    (self.width() - width) / 2, (self.height() - height) / 2, width, height
+                )
+                painter.drawPixmap(target, pixmap, QtCore.QRectF(pixmap.rect()))
+
+        documentation = QtWidgets.QWidgetAction(toolbar)
+        documentation.setIcon(icon)
+        documentation.setText('MLPro documentation')
         documentation.setObjectName('mlpro-documentation-action')
         documentation.setToolTip(
             'MLPro – The integrative middleware framework for standardized machine learning '
@@ -333,16 +365,15 @@ class PlotBackendqtagg(PlotBackend):
         documentation.triggered.connect(
             lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl('https://mlpro.readthedocs.io/'))
         )
-        toolbar.addAction(documentation)
-        logo = toolbar.widgetForAction(documentation)
+        logo = LogoButton(toolbar)
+        logo.setDefaultAction(documentation)
         logo.setObjectName('mlpro-logo-button')
-        logo.setStyleSheet('QToolButton { padding: 0px; }')
-        logo_height = max(1, button.sizeHint().height() - (
-            logo.sizeHint().height() - logo.iconSize().height()
-        ))
-        logo.setIconSize(QtCore.QSize(
-            round(logo_height * pixmap.width() / pixmap.height()), logo_height
-        ))
+        logo.setAutoRaise(True)
+        logo.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Fixed, QtWidgets.QSizePolicy.Policy.Expanding
+        )
+        documentation.setDefaultWidget(logo)
+        toolbar.addAction(documentation)
         toolbar.setFixedWidth(toolbar.sizeHint().width())
         canvas._mlpro_settings_ordinals = WeakKeyDictionary()
         canvas._mlpro_settings_next_ordinal = 1
