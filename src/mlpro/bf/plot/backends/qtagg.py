@@ -308,7 +308,7 @@ class PlotBackendqtagg(PlotBackend):
         menu_icon = QtGui.QPixmap(26, 26)
         menu_icon.fill(QtCore.Qt.GlobalColor.transparent)
         with QtGui.QPainter(menu_icon) as painter:
-            pen = QtGui.QPen(button.palette().buttonText().color(), 1.5)
+            pen = QtGui.QPen(QtCore.Qt.GlobalColor.black, 1.5)
             pen.setCapStyle(QtCore.Qt.PenCapStyle.RoundCap)
             painter.setPen(pen)
             painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
