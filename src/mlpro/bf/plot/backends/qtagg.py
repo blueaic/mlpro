@@ -336,7 +336,13 @@ class PlotBackendqtagg(PlotBackend):
         toolbar.addAction(documentation)
         logo = toolbar.widgetForAction(documentation)
         logo.setObjectName('mlpro-logo-button')
-        logo.setIconSize(QtCore.QSize(round(26 * pixmap.width() / pixmap.height()), 26))
+        logo.setStyleSheet('QToolButton { padding: 0px; }')
+        logo_height = max(1, button.sizeHint().height() - (
+            logo.sizeHint().height() - logo.iconSize().height()
+        ))
+        logo.setIconSize(QtCore.QSize(
+            round(logo_height * pixmap.width() / pixmap.height()), logo_height
+        ))
         toolbar.setFixedWidth(toolbar.sizeHint().width())
         canvas._mlpro_settings_ordinals = WeakKeyDictionary()
         canvas._mlpro_settings_next_ordinal = 1
