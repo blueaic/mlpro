@@ -189,8 +189,7 @@ class MovingAverage(OAStreamTask, Properties):
         if packet is None:
             return
 
-        instances, _ = packet
-        OAStreamTask.update_plot(self, p_instances=instances, **p_kwargs)
+        self._update_data_plot(p_packet=packet, **p_kwargs)
 
         if self.get_plot_settings().view != PlotSettings.C_VIEW_ND:
             self.crosshair.update_plot(p_instances=p_instances, **p_kwargs)
