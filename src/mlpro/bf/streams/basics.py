@@ -1563,10 +1563,16 @@ class StreamTask(Task):
         if packet is None:
             return
 
-        instances, first = packet
+        StreamTask._update_data_plot(self, p_packet=packet, **p_kwargs)
 
 
-        # 2. Finalize the default view from the first ordinary instance.
+# --------------------------------------------------------------------------------------------------
+    def _update_data_plot(self, p_packet: tuple, **p_kwargs):
+        """Plot an already resolved ordinary packet."""
+        instances, first = p_packet
+
+
+        # 1. Finalize the default view from the first ordinary instance.
         if not self._plot_initialized:
             self.init_plot()
             if not self._plot_initialized:
@@ -1581,8 +1587,8 @@ class StreamTask(Task):
             self._plot_view_finalized = True
 
 
-        # 3. Forward ordinary and empty packets through the established plot call.
-        Task.update_plot(self, p_instances=instances, **p_kwargs)
+        # 2. Forward ordinary and empty packets through the established plot call.
+        Plottable.update_plot(self, p_instances=instances, **p_kwargs)
 
 
 # --------------------------------------------------------------------------------------------------
