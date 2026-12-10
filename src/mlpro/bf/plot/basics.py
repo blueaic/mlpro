@@ -1389,12 +1389,10 @@ class Plottable:
         """
 
         # 1. Maintain the existing step-rate counter.
-        self._plot_settings._plot_step_counter = mod(
-            self._plot_settings._plot_step_counter + 1, self._plot_settings.step_rate
-        )
+        settings = self._plot_settings
+        settings._plot_step_counter = mod(settings._plot_step_counter + 1, settings.step_rate)
 
         # 2. Check demand and the ceiling for this figure before changing its camera.
-        settings = self._plot_settings
         figure = self._figure
         if settings._plot_step_counter != 0 or not settings._refresh_required:
             if self._plot_backend.on_gui_thread():
@@ -1429,9 +1427,8 @@ class Plottable:
                     )
 
         self._refresh_plot()
-        for plot in figure._mlpro_plots:
-            plot.get_plot_settings()._refresh_required = False
-        settings._refresh_required = False
+        for bound_settings in figure._mlpro_bound_settings:
+            bound_settings._refresh_required = False
 
 
 # --------------------------------------------------------------------------------------------------
@@ -1470,7 +1467,7 @@ class Plottable:
             return
 
         figure = self._figure
-        if not any(settings._refresh_required for settings, _ in figure._mlpro_plots.values()):
+        if not any(settings._refresh_required for settings in figure._mlpro_bound_settings):
             return
 
 
@@ -1481,7 +1478,7 @@ class Plottable:
                 if legend is not None:
                     legend.set_visible(False)
         self._draw_figure(p_figure=figure)
-        for settings, _ in figure._mlpro_plots.values():
+        for settings in figure._mlpro_bound_settings:
             settings._refresh_required = False
         if p_service_events:
             self._service_plot_events()
@@ -1589,6 +1586,7 @@ class Plottable:
         for plot, (_, axes) in bindings.items():
             owners.setdefault(axes, plot)
         p_figure._mlpro_axes = owners
+        p_figure._mlpro_bound_settings = {settings for settings, _ in bindings.values()}
 
         # 2. Prefer the actual window host, falling back to the first external binding.
         host = next((plot for plot in bindings if plot._plot_own_figure), None)
@@ -2059,17 +2057,13 @@ class Plottable:
         """
 
         # 1 Plot already initialized?
-        try:
-            if not self._plot_initialized:
-                self.init_plot()
-        except:
+        if not self._plot_initialized:
             self.init_plot()
 
+        settings = self._plot_settings
 
         # 2 Check the assigned/required detail level
-        if (self._plot_settings.detail_level > 0) and (
-            self._plot_settings.detail_level < self.plot_detail_level
-        ):
+        if 0 < settings.detail_level < self.plot_detail_level:
             return
 
 
@@ -2079,15 +2073,12 @@ class Plottable:
             session.updates += 1
 
         # 4. Call the update method for the active view.
-        view = self._plot_settings.view
-        result = self._plot_methods[view][1](p_settings=self._plot_settings, **p_kwargs)
-        self._plot_settings._refresh_required = (
-            self._plot_settings._refresh_required or (result is None) or result
-        )
+        result = self._plot_methods[settings.view][1](p_settings=settings, **p_kwargs)
+        settings._refresh_required = settings._refresh_required or (result is None) or result
 
 
         # 5. Let the last registered object refresh the figure.
-        if self._plot_settings.is_last_registered(p_plot_obj=self):
+        if settings.is_last_registered(p_plot_obj=self):
             self.refresh_plot()
 
 
@@ -2227,6 +2218,9 @@ class Plottable:
                         settings.axes = None
 
         if p_rebind:
+            figure._mlpro_bound_settings = {
+                bound_settings for bound_settings, _ in figure._mlpro_plots.values()
+            }
             return
 
         self._update_plot_owners(p_figure=figure)
