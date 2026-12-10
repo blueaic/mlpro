@@ -2515,9 +2515,9 @@ class StreamWorkflow(StreamTask, Workflow):
 
         self._dispatch_active = visual_sync
         try:
-            Workflow.run(self, p_range=p_range, p_wait=p_wait)
             if count:
                 session.instances += count
+            Workflow.run(self, p_range=p_range, p_wait=p_wait)
 
             # 4. Event-driven helpers receive no packets through the workflow graph.
             eos = self._visualize and control and isinstance(first[1], InstanceEOS)
