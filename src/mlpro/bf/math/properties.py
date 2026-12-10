@@ -508,10 +508,6 @@ class Properties (Plottable, Renormalizable):
 
         if ( self._plot_settings.detail_level > 0 ) and ( self._plot_settings.detail_level < self.plot_detail_level ): return
 
-        counted = self._count_plot_update(p_counted_figure=p_kwargs.get('_mlpro_counted_figure'))
-        if counted is not None:
-            p_kwargs['_mlpro_counted_figure'] = counted
-
         for (prop, link) in self.get_properties().values():
             if not link: 
                 prop.update_plot(**p_kwargs)

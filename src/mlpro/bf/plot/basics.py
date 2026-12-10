@@ -248,11 +248,15 @@ class PlotSettings(KWArgs):
         Native edge and fill colors. None uses the semantic color.
     p_show_statusbar : bool, optional
         Show instances, plot updates, refreshes, rolling FPS and refresh ratio in Qt. Default True.
-    p_video_format, p_video_aspect_ratio : str, optional
-        Native recording format and canvas aspect ratio. Defaults are 'MP4' and '16:9'.
+    p_aspect_ratio : str, optional
+        Drawable canvas framing. Defaults to 'Individual'.
+    p_video_enabled : bool, optional
+        Enable the Record action. Defaults to False.
+    p_video_format : str, optional
+        Native recording format. Defaults to 'MP4'.
     p_video_height, p_video_fps, p_video_crf : int, optional
         Recording height in pixels, nominal playback rate and MP4 compression quality.
-        Defaults are 1080 pixels high, 25 frames per second and CRF 18.
+        Height zero uses drawable pixels. Defaults are zero, 25 frames per second and CRF 18.
     p_show_controls, p_start_paused, p_wait_at_end : bool, optional
         Show eligible stream controls, start paused, and wait at exhaustion. All default to True.
     p_step_size : int, optional
@@ -315,8 +319,9 @@ class PlotSettings(KWArgs):
 
     _video_choices = {
         'video_format': ('MP4', 'GIF'),
-        'video_aspect_ratio': ('4:3', '16:9', '1:1'),
-        'video_height': (480, 720, 1080, 1440, 2160, 4320),
+        'aspect_ratio': ('Individual', '4:3', '16:9', '1:1'),
+        'video_enabled': (False, True),
+        'video_height': (0, 480, 720, 1080, 1440, 2160, 4320),
         'video_fps': (15, 25, 30, 60),
         'video_crf': (12, 18, 23, 28),
     }
@@ -408,8 +413,9 @@ class PlotSettings(KWArgs):
         p_marker_fill_color: object = None,
         p_show_statusbar: bool = True,
         p_video_format: str = 'MP4',
-        p_video_aspect_ratio: str = '16:9',
-        p_video_height: int = 1080,
+        p_aspect_ratio: str = 'Individual',
+        p_video_height: int = 0,
+        p_video_enabled: bool = False,
         p_video_fps: int = 25,
         p_video_crf: int = 18,
         **p_kwargs,
@@ -434,7 +440,8 @@ class PlotSettings(KWArgs):
         for name, value in (
             ('show_statusbar', p_show_statusbar),
             ('video_format', p_video_format),
-            ('video_aspect_ratio', p_video_aspect_ratio),
+            ('aspect_ratio', p_aspect_ratio),
+            ('video_enabled', p_video_enabled),
             ('video_height', p_video_height),
             ('video_fps', p_video_fps),
             ('video_crf', p_video_crf),
@@ -706,8 +713,10 @@ class PlotSettings(KWArgs):
         if not isinstance(saved, dict):
             return
 
-        if 'video_dpi' in saved and 'video_height' not in saved:
-            self.video_height = 1080
+        # Older recording ratios did not represent a saved canvas preference.
+        if 'aspect_ratio' not in saved and ('video_aspect_ratio' in saved or 'video_dpi' in saved):
+            self.aspect_ratio = 'Individual'
+            self.video_height = 0
 
         for name in self._editable_options:
             if name in saved:
@@ -717,12 +726,12 @@ class PlotSettings(KWArgs):
                             p_value=saved[name], p_restore=True
                         )
                     else:
-                        value = saved[name]
-                        if name == 'video_aspect_ratio' and value == 'Free':
-                            value = '16:9'
-                        self._set_option(p_name=name, p_value=value)
+                        self._set_option(p_name=name, p_value=saved[name])
                 except (ParamError, OverflowError):
                     continue
+
+        if self.aspect_ratio == 'Individual':
+            self.video_height = 0
 
 
 # --------------------------------------------------------------------------------------------------
@@ -901,7 +910,8 @@ class PlotSettings(KWArgs):
             p_show_legend=self.show_legend,
             p_show_statusbar=self.show_statusbar,
             p_video_format=self.video_format,
-            p_video_aspect_ratio=self.video_aspect_ratio,
+            p_aspect_ratio=self.aspect_ratio,
+            p_video_enabled=self.video_enabled,
             p_video_height=self.video_height,
             p_video_fps=self.video_fps,
             p_video_crf=self.video_crf,
@@ -1589,12 +1599,15 @@ class Plottable:
             host = next(iter(bindings), None)
         settings = bindings[host][0] if host is not None else None
         p_figure._mlpro_host = host
+        session = getattr(p_figure, '_mlpro_qt_session', None)
+        if session is not None:
+            session.set_instance_metric(p_enabled=getattr(host, '_has_plot_input_boundary', False))
         if settings is not p_figure._mlpro_settings:
             p_figure._mlpro_settings = settings
             if settings is not None:
                 session = getattr(p_figure, '_mlpro_qt_session', None)
                 if session is not None:
-                    session.apply_settings(p_resize=True)
+                    session.apply_settings(p_resize=False)
                 p_figure.set_facecolor('black' if settings.dark_mode else 'white')
                 if self._plot_backend.C_EDITABLE_SETTINGS:
                     self._plot_backend.set_foreground(
@@ -1877,8 +1890,12 @@ class Plottable:
                     if session.writer is not None:
                         raise ParamError('Stop recording before changing video settings.')
         previous_planes = settings.view_3d_image_planes
+        previous_ratio = settings.aspect_ratio
         settings._set_option(p_name=p_name, p_value=p_value)
         settings._save_option(p_name=p_name)
+        if p_name == 'aspect_ratio' and settings.aspect_ratio != previous_ratio:
+            settings._set_option(p_name='video_height', p_value=0)
+            settings._save_option(p_name='video_height')
         if p_name in (
             'max_fps',
             'max_instances_per_sec',
@@ -1907,9 +1924,8 @@ class Plottable:
                 session = getattr(figure, '_mlpro_qt_session', None)
                 if session is not None and (p_name in settings._video_choices
                                             or p_name == 'show_statusbar'):
-                    session.apply_settings(p_resize=p_name in ('video_aspect_ratio',
-                                                               'show_statusbar'))
-                    if p_name != 'video_aspect_ratio':
+                    session.apply_settings(p_resize=p_name == 'aspect_ratio')
+                    if p_name != 'aspect_ratio':
                         continue
                 if p_name == 'dark_mode':
                     figure.set_facecolor('black' if settings.dark_mode else 'white')
@@ -2061,7 +2077,9 @@ class Plottable:
 
 
         # 3. Count an admitted update before deciding whether it warrants a refresh.
-        self._count_plot_update(p_counted_figure=p_kwargs.pop('_mlpro_counted_figure', None))
+        session = getattr(self._figure, '_mlpro_qt_session', None)
+        if session is not None:
+            session.updates += 1
 
         # 4. Call the update method for the active view.
         view = self._plot_settings.view
@@ -2074,33 +2092,6 @@ class Plottable:
         # 5. Let the last registered object refresh the figure.
         if self._plot_settings.is_last_registered(p_plot_obj=self):
             self.refresh_plot()
-
-
-# --------------------------------------------------------------------------------------------------
-    def _count_plot_update(self, p_counted_figure: Figure | None) -> Figure | None:
-        """
-        Count a logical Qt update and identify its figure for delegates.
-
-        Parameters
-        ----------
-        p_counted_figure : Figure or None
-            Figure already credited by the caller for this update.
-
-        Returns
-        -------
-        Figure or None
-            Figure credited here or the caller's figure when this plot has no Qt session.
-        """
-
-        # 1. Count independent figures and suppress delegation on the same figure.
-        figure = getattr(self, '_figure', None)
-        if figure is not p_counted_figure:
-            session = getattr(figure, '_mlpro_qt_session', None)
-            if session is not None:
-                session.updates += 1
-                session.update_status()
-                return figure
-        return p_counted_figure
 
 
 # --------------------------------------------------------------------------------------------------

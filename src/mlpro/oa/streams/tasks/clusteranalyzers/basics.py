@@ -332,10 +332,6 @@ class ClusterAnalyzer(OAStreamTask, ClusterActions):
         if self._get_data_plot_packet(p_instances=p_instances) is None:
             return
 
-        counted = self._count_plot_update(p_counted_figure=p_kwargs.get('_mlpro_counted_figure'))
-        if counted is not None:
-            p_kwargs['_mlpro_counted_figure'] = counted
-
         for cluster in self.clusters.values():
             cluster.update_plot(p_instances=p_instances, **p_kwargs)
 

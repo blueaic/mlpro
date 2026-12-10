@@ -16,8 +16,8 @@ Ver. 1.2.1 (2026-12-10)
 
 Explore a finite stream with a 3D master plot and a separate history window.
 
-Open Plot settings on either MLPro toolbar to choose the Video Recording resolution and
-fixed aspect ratio. Click Record,
+Open Plot settings on either MLPro toolbar. Choose canvas framing in Appearance, then
+enable recording and choose a resolution in Video Recording. Click Record,
 choose a destination, then Play or Step through the source. Stop saves that figure, and natural
 exhaustion finishes both figures after their final refresh. The status bar shows processed
 instances, plot updates, visible refreshes, rolling FPS and refresh ratio.

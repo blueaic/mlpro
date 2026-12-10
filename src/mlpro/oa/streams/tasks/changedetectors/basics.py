@@ -443,12 +443,6 @@ class ChangeDetector(OAStreamTask):
         self._plot_ax_zlim = ax_zlim_new
 
         if self.changes:
-            counted = self._count_plot_update(
-                p_counted_figure=p_kwargs.get('_mlpro_counted_figure')
-            )
-            if counted is not None:
-                p_kwargs['_mlpro_counted_figure'] = counted
-
             # One of the changes will refresh the plot
             for change in self.changes.values():
                 change.update_plot(

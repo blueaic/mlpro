@@ -1369,7 +1369,6 @@ class StreamTask(Task):
                 session = getattr(figure, '_mlpro_qt_session', None)
                 if session is not None and figure._mlpro_host is self:
                     session.instances += count
-                    session.update_status()
 
         # 2. Publish the result through the existing shared-object route.
         shared = self.get_so()
@@ -2519,7 +2518,6 @@ class StreamWorkflow(StreamTask, Workflow):
             Workflow.run(self, p_range=p_range, p_wait=p_wait)
             if count:
                 session.instances += count
-                session.update_status()
 
             # 4. Event-driven helpers receive no packets through the workflow graph.
             eos = self._visualize and control and isinstance(first[1], InstanceEOS)

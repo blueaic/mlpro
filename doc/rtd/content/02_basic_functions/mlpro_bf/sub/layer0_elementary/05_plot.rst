@@ -181,29 +181,38 @@ For ND plots, set the visible history over retained observations. The master als
 size and the final-wait preference before exhaustion.
 
 The **Show status bar** switch controls the native metrics below the canvas.
-**Instances** counts ordinary new entries successfully processed at the figure's input boundary
-and shows N/A for plots without a stream input. **Updates** counts admitted logical plot calls
-before refresh suppression. Comparing Updates with Instances shows how often an algorithm requests
-a plot update. **Frames** counts completed on-screen refreshes. **Refresh Ratio** divides Frames by
-Updates and displays the percentage. It is unavailable before the first update and can exceed
-100% when settings changes or a final pending draw add frames. **FPS** is the number of measured intervals divided by their elapsed time over the most recent
+**Instances** appears on stream figures and counts ordinary new entries successfully processed
+at the figure's input boundary. **Updates** counts every admitted ``Plottable.update_plot`` call,
+including delegated calls, before refresh suppression. Comparing Updates with Instances shows
+plot-call activity for a given input volume. **Frames** counts completed on-screen refreshes.
+**Refresh Ratio** divides Frames by Updates and displays the percentage. It is unavailable
+before the first update and can exceed 100% after independent redraws. The displayed values
+are snapshots taken at completed refreshes. Credit earned after a refresh appears on the next one.
+**FPS** is the number of measured intervals divided by their elapsed time over the most recent
 25 completed refresh intervals. The first completion establishes the baseline. Synchronous
 recording time contributes to the interval. Pause freezes the value, and resuming starts a new
 window. Step measures only its admitted work. Hiding the bar preserves counts and sampling.
 Set ``p_show_statusbar=False`` to start with the bar hidden. Image and video exports contain the
 figure and its layers without the toolbar, status bar or window frame.
 
-Open **Video Recording** in the figure host's settings to configure the output.
+Set **Aspect Ratio** in **Appearance**. **Individual** follows the window dimensions.
+Selecting 4:3, 16:9 or 1:1 adjusts drawable width while preserving height. A proportional resize
+keeps the fixed ratio, and a non-proportional resize switches to Individual. A change of aspect
+ratio resets Resolution to Individual. Saved window geometry is restored as stored.
+
+Open **Video Recording** to configure capture. **Enable recording** defaults to off and
+must be selected before the Record button becomes available. The other fields remain editable.
 
 - **Format** selects MP4 or animated GIF. MP4 requires an FFmpeg executable with the libx264 H.264
   encoder. GIF uses Pillow.
-- **Aspect ratio** offers 4:3, 16:9 and 1:1 and defaults to 16:9. Selecting a ratio adjusts the
-  drawable width while keeping its height. Saved Free preferences reopen at 16:9.
-- **Resolution** offers 480p, 720p, 1080p (default), 1440p, 2160p and 4320p. At 16:9 the
-  range extends from 854 × 480 to 7680 × 4320 (8K UHD), including 3840 × 2160 (4K UHD).
-  The ratio determines the output width independently of window size. The selected height stays
-  the same when the ratio changes, and each choice shows its exact dimensions and name.
-  Older DPI-only preferences start at 1080p.
+- **Resolution** defaults to **Individual**, which uses drawable canvas pixels with encoder
+  alignment as needed. For a fixed aspect ratio, six additional sizes appear from 480p to 8K.
+  Standard resolutions stay independent of window size. **Capturing resolution** shows the
+  effective width and height in pixels for the current format and settings.
+- Older preferences that lack an Appearance ratio start with Individual framing and resolution.
+  Saved window geometry, format, playback rate, and compression remain available. Recording
+  stays disabled until enabled explicitly.
+
 - **Playback FPS** offers 15, 25, 30 and 60, with 25 as the default. MP4 uses the exact selected
   constant rate. GIF uses native delays quantized to 10 ms and can merge identical consecutive
   frames. GIF playback can also depend on the viewer.
@@ -211,7 +220,8 @@ Open **Video Recording** in the figure host's settings to configure the output.
   23 and 28 respectively. High is the default. Files use the slow encoding preset and yuv420p.
 
 Select **Record** and choose a file in the save dialog. The window locks the frame geometry and
-recording options until **Stop**. Pause and Step continue to control stream processing.
+the settings editor until **Stop**. Pause also suspends frame submission. Step captures
+only eligible refreshes produced by the admitted work.
 Exhaustion saves the file after the final eligible draw and before optional inspection.
 End and window closure finish recording at the plot's safe boundary. Saved preferences are
 restored with recording inactive. GIF buffers frames in memory and uses a limited palette.
@@ -220,7 +230,7 @@ For long or high-resolution recordings, MP4 avoids the GIF frame buffer.
 .. code-block:: python
 
    settings = PlotSettings(
-       p_view='3D', p_video_format='MP4', p_video_aspect_ratio='16:9',
+       p_view='3D', p_video_format='MP4', p_aspect_ratio='16:9', p_video_enabled=True,
        p_video_height=1080, p_video_fps=30, p_video_crf=18,
    )
 
@@ -230,7 +240,7 @@ For long or high-resolution recordings, MP4 avoids the GIF frame buffer.
    A 3D stream plot and its figure-level video settings.
 
 .. figure:: images/qt-plot-settings-dark.png
-   :alt: Dark Qt plot with the continuous MLPro toolbar and five status metrics.
+   :alt: Dark Qt plot with the native MLPro toolbar and five status metrics.
 
    The same toolbar, editor and status bar in a dark Qt palette.
 

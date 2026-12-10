@@ -193,7 +193,6 @@ class MovingAverage(OAStreamTask, Properties):
         OAStreamTask.update_plot(self, p_instances=instances, **p_kwargs)
 
         if self.get_plot_settings().view != PlotSettings.C_VIEW_ND:
-            p_kwargs['_mlpro_counted_figure'] = self._figure
             self.crosshair.update_plot(p_instances=p_instances, **p_kwargs)
 
 

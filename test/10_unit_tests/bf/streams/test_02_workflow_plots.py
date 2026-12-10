@@ -991,7 +991,9 @@ def test_recording_at_workflow_boundaries(qt_demo, monkeypatch, tmp_path, report
     monkeypatch.setattr(QtWidgets.QFileDialog, 'getSaveFileName', lambda *_: (str(next(paths)), ''))
     for plot, session in ((workflow, master_session), (history, history_session)):
         plot._edit_plot_option(p_name='video_format', p_value='GIF')
-        plot.get_plot_settings().step_rate = 100
+        plot._edit_plot_option(p_name='video_enabled', p_value=True)
+        plot.get_plot_settings().step_rate = 1
+        plot.get_plot_settings().max_fps = 0
         session.record_action.trigger()
 
     assert workflow._prepare_controls()
@@ -1001,9 +1003,18 @@ def test_recording_at_workflow_boundaries(qt_demo, monkeypatch, tmp_path, report
     samples = [next(qt_demo._iterator) for _ in range(3)]
     workflow.run(p_instances={item.id: ('+', item) for item in samples})
     assert master_session.instances == history_session.instances == 3
+    assert master_session._instance_widgets[0].text() == 'Instances: 0'
+    assert history_session._instance_widgets[0].text() == 'Instances: 3'
     assert workflow._step_remaining == 0
     assert not master_session._refresh_active and not history_session._refresh_active
-    assert [operation for _, operation in events] == ['setup', 'setup']
+    for session in (master_session, history_session):
+        assert [operation for figure, operation in events if figure is session.figure] == [
+            'setup', 'grab',
+        ]
+        session.complete_refresh()
+        assert [operation for figure, operation in events if figure is session.figure] == [
+            'setup', 'grab',
+        ]
 
     # 2. Flush pending frames at exhaustion or End before releasing the writers.
     if p_boundary == 'exhaustion':
@@ -1155,7 +1166,7 @@ def test_preconfigure_stream_modes_before_data(qt_demo, report_summary):
 # --------------------------------------------------------------------------------------------------
 def test_shared_and_delegated_update_metrics(qt_demo, monkeypatch, report_summary):
     """
-    Count one composite update and distinct calls on shared and independent figures.
+    Count every admitted update on shared and independent figures.
     """
 
     from mlpro.bf.various import Log
@@ -1177,17 +1188,20 @@ def test_shared_and_delegated_update_metrics(qt_demo, monkeypatch, report_summar
         packet = {item.id: ('+', item)}
         start = session.updates
         average.update_plot(p_instances=packet)
-        assert session.updates == start + 1
+        assert session.updates == start + 2
         workflow.update_plot(p_instances=packet)
         history.update_plot(p_instances=packet)
-        assert session.updates == start + 2 and history_session.updates == 1
+        assert session.updates == start + 3 and history_session.updates == 1
 
         # 2. Intercept an exhaustion packet before update dispatch.
         eos = InstanceEOS()
         average.update_plot(p_instances={eos.id: ('+', eos)})
-        assert session.updates == start + 2
+        assert session.updates == start + 3
     finally:
         average.remove_plot(p_refresh=False)
+
+    workflow.update_plot(p_instances=packet)
+    assert session.updates == start + 4
 
     report_summary('Shared update accounting', 'Workflow, crosshair delegate and separate history',
                    'Verified one count per admitted call and no count for end of stream')
@@ -1227,3 +1241,37 @@ def test_preconfigured_history_applies_after_nd_selection(qt_demo, report_summar
 
     report_summary('Preconfigured ND horizon', 'Automatic 2D-to-ND transition',
                    'Saved horizon applied and point style kept inactive')
+
+
+# --------------------------------------------------------------------------------------------------
+def test_stream_status_tooltips(qt_demo, report_summary):
+    """
+    Display native hover tooltips for all five stream metrics.
+    """
+
+    from matplotlib.backends.qt_compat import QtCore, QtGui, QtWidgets
+    from PySide6.QtTest import QTest
+
+    workflow = qt_demo.get_workflow()
+    session = workflow._figure._mlpro_qt_session
+    metrics = (session._instance_widgets[0], *session.labels)
+    assert [label.text().split(':')[0] for label in metrics] == [
+        'Instances', 'Updates', 'Frames', 'FPS', 'Refresh Ratio',
+    ]
+    window = session.window
+    window.activateWindow()
+    QtWidgets.QApplication.processEvents()
+    for label in metrics:
+        QtWidgets.QToolTip.hideText()
+        QtGui.QCursor.setPos(window.mapToGlobal(QtCore.QPoint(1, 1)))
+        QTest.qWait(20)
+        QTest.mouseMove(label, label.rect().center())
+        for _ in range(30):
+            if QtWidgets.QToolTip.isVisible() and QtWidgets.QToolTip.text() == label.toolTip():
+                break
+            QTest.qWait(50)
+        else:
+            pytest.fail(f'No native tooltip for {label.text()}')
+    QtWidgets.QToolTip.hideText()
+    report_summary('Stream status tooltips', 'Five native Qt labels',
+                   'All metric tooltips appeared on hover')

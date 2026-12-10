@@ -422,7 +422,7 @@ def test_geometry_only_record_preserves_settings(qt_plot, monkeypatch, report_su
     new = Visual(p_visualize=True)
     new.init_plot(p_plot_settings=settings, p_window_title=key)
     assert new._plot_window.geometry().getRect()[:2] == (29, 42)
-    assert new._figure.canvas.width() == round(new._figure.canvas.height() * 16 / 9)
+    assert new._plot_window.geometry().getRect()[2:] == (525, 393)
     assert not settings.show_grids and settings.show_axes and settings.max_fps == 15
     new.remove_plot(p_refresh=False)
     qt_plot.remove_plot(p_refresh=False)
@@ -616,8 +616,10 @@ def test_native_settings_button_and_groups(qt_plot, monkeypatch, report_summary)
     actions = [action for action in toolbar.actions() if not action.isSeparator()]
     assert toolbar is not canvas.toolbar and not toolbar.isMovable() and not toolbar.isFloatable()
     window = canvas.manager.window
-    assert toolbar.mapTo(window, toolbar.rect().topLeft()).y() == canvas.toolbar.y()
-    assert toolbar.mapTo(window, toolbar.rect().topRight()).x() == window.width() - 1
+    center = toolbar.mapTo(window, toolbar.rect().center())
+    assert canvas.toolbar.geometry().top() <= center.y() <= canvas.toolbar.geometry().bottom()
+    margin = window.width() - 1 - toolbar.mapTo(window, toolbar.rect().topRight()).x()
+    assert 0 <= margin <= 8
     assert toolbar.widgetForAction(actions[-2]) is button
     assert not button.icon().isNull() and button.iconSize().width() == 26
     assert all(not action.objectName().startswith('mlpro-') for action in canvas.toolbar.actions())
@@ -870,18 +872,19 @@ def test_recording_options_and_refresh_accounting(qt_plot, monkeypatch, tmp_path
     monkeypatch.setattr(qtagg, 'monotonic', lambda: clock[0])
     session.set_refresh_active(p_active=False)
     session.set_refresh_active(p_active=True)
-    assert (settings.video_format, settings.video_aspect_ratio, settings.video_height,
-            settings.video_fps, settings.video_crf) == ('MP4', '16:9', 1080, 25, 18)
+    assert (settings.video_format, settings.aspect_ratio, settings.video_height,
+            settings.video_fps, settings.video_crf) == ('MP4', 'Individual', 0, 25, 18)
     assert settings.show_statusbar
-    assert session.labels[0].text() == 'Instances: N/A'
+    assert not session._instance_widgets
+    assert not session.record_action.isEnabled()
     for name, value in (
-        ('video_format', 'AVI'), ('video_aspect_ratio', '2:1'), ('video_height', 50),
+        ('video_format', 'AVI'), ('aspect_ratio', '2:1'), ('video_height', 50),
         ('video_fps', 24), ('video_crf', 50), ('show_statusbar', 1),
     ):
         with pytest.raises(ParamError):
             qt_plot._edit_plot_option(p_name=name, p_value=value)
     height = canvas.height()
-    qt_plot._edit_plot_option(p_name='video_aspect_ratio', p_value='4:3')
+    qt_plot._edit_plot_option(p_name='aspect_ratio', p_value='4:3')
     assert canvas.height() == height
     assert canvas.width() == round(4 * height / 3)
     assert all(value % 2 == 0 for value in session._frame_size())
@@ -923,9 +926,11 @@ def test_recording_options_and_refresh_accounting(qt_plot, monkeypatch, tmp_path
     limits = session.window.minimumSize(), session.window.maximumSize()
     azimuth = settings.axes.azim
     old_frames = session.frames
+    qt_plot._edit_plot_option(p_name='video_enabled', p_value=True)
     session.record_action.trigger()
     assert session.record_action.text() == 'Stop'
     assert not resolution.isEnabled()
+    assert not dialog.isEnabled() and not session.settings_button.isEnabled()
     assert session.window.minimumSize() == session.window.maximumSize()
     with pytest.raises(ParamError):
         qt_plot._edit_plot_option(p_name='video_fps', p_value=60)
@@ -941,7 +946,7 @@ def test_recording_options_and_refresh_accounting(qt_plot, monkeypatch, tmp_path
     qt_plot._edit_plot_option(p_name='show_grids', p_value=False)
     assert operations == ['setup', 'grab', 'grab']
     assert session.frames == old_frames + 2
-    assert session.labels[3].text() == 'FPS: 0.5'
+    assert session.labels[2].text() == 'FPS: 0.5'
 
     qt_plot._edit_plot_option(p_name='show_statusbar', p_value=False)
     assert session.statusbar.isHidden()
@@ -950,12 +955,12 @@ def test_recording_options_and_refresh_accounting(qt_plot, monkeypatch, tmp_path
     assert operations == ['setup', 'grab', 'grab', 'finish']
     assert output.read_bytes() == b'finished'
     assert session.record_action.text() == 'Record'
-    assert resolution.isEnabled()
+    assert resolution.isEnabled() and session.settings_button.isEnabled()
     assert limits == (session.window.minimumSize(), session.window.maximumSize())
     restored = PlotSettings(p_view='3D')
     config, key = settings._plot_config
     restored._restore_options(p_config=config, p_key=key)
-    assert (restored.video_format, restored.video_aspect_ratio, restored.video_height) == (
+    assert (restored.video_format, restored.aspect_ratio, restored.video_height) == (
         'GIF', '4:3', 480
     )
     assert not restored.show_statusbar and session.writer is None
@@ -998,6 +1003,8 @@ def test_native_recording_output(
     monkeypatch.setattr(
         QtWidgets.QFileDialog, 'getSaveFileName', lambda *_: (str(output), '')
     )
+    qt_plot._edit_plot_option(p_name='aspect_ratio', p_value='16:9')
+    qt_plot._edit_plot_option(p_name='video_enabled', p_value=True)
     for name, value in (('video_format', p_format), ('video_height', 480), ('video_fps', p_fps)):
         qt_plot._edit_plot_option(p_name=name, p_value=value)
     foreground = tmp_path / 'foreground.png'
@@ -1091,6 +1098,7 @@ def test_recording_cleanup(qt_plot, monkeypatch, tmp_path, report_summary, p_out
 
     # 2. Drive the native action and close boundary as applicable.
     limits = session.window.minimumSize(), session.window.maximumSize()
+    qt_plot._edit_plot_option(p_name='video_enabled', p_value=True)
     session.record_action.trigger()
     if session.writer is not None:
         if p_outcome == 'close':
@@ -1156,19 +1164,25 @@ def test_recording_output_geometry(qt_plot, report_summary):
     assert dialog.findChild(QtWidgets.QLabel, 'mlpro-recording-dimensions') is None
     statusbar = dialog.findChild(QtWidgets.QCheckBox, 'show_statusbar')
     assert 'rolling FPS' in statusbar.toolTip()
-    assert session.labels[3].text().startswith('FPS: ')
+    assert session.labels[2].text().startswith('FPS: ')
 
     def labels():
         return [resolution.itemText(index) for index in range(resolution.count())]
 
-    ratio_control = dialog.findChild(QtWidgets.QComboBox, 'video_aspect_ratio')
+    ratio_control = dialog.findChild(QtWidgets.QComboBox, 'aspect_ratio')
     assert [ratio_control.itemText(i) for i in range(ratio_control.count())] == [
-        '4:3', '16:9', '1:1',
+        'Individual', '4:3', '16:9', '1:1',
     ]
-    assert ratio_control.currentData() == '16:9'
-    assert resolution.currentData() == 1080
+    assert ratio_control.currentData() == 'Individual'
+    assert labels() == ['Individual'] and resolution.currentData() == 0
+    size = dialog.findChild(QtWidgets.QLineEdit, 'video_capture_size')
+    assert size.isReadOnly()
+    width, height = figure.canvas.get_width_height(physical=True)
+    assert size.text() == f'{width // 2 * 2} × {height // 2 * 2} px'
+    qt_plot._edit_plot_option(p_name='video_format', p_value='GIF')
+    assert size.text() == f'{width} × {height} px'
     with pytest.raises(ParamError):
-        PlotSettings(p_view='3D', p_video_aspect_ratio='Free')
+        PlotSettings(p_view='3D', p_aspect_ratio='Free')
 
     for ratio, widths in (
         ('16:9', (854, 1280, 1920, 2560, 3840, 7680)),
@@ -1179,7 +1193,8 @@ def test_recording_output_geometry(qt_plot, report_summary):
         names = ('480p', 'HD', '1080p / Full HD', '1440p / QHD', '4K UHD', '8K UHD')
         if ratio != '16:9':
             names = tuple(f'{height}p' for height in heights)
-        assert labels() == [
+        assert resolution.currentData() == 0
+        assert labels() == ['Individual'] + [
             f'{width} × {height} ({name})'
             for width, height, name in zip(widths, heights, names)
         ]
@@ -1188,9 +1203,13 @@ def test_recording_output_geometry(qt_plot, report_summary):
             assert session._frame_size() == (width, height)
         assert resolution.currentData() == settings.video_height == 4320
 
-    qt_plot._edit_plot_option(p_name='video_aspect_ratio', p_value='16:9')
-    session.window.resize(session.window.width() + 40, session.window.height() + 25)
+    qt_plot._edit_plot_option(p_name='aspect_ratio', p_value='16:9')
+    resolution.setCurrentIndex(resolution.findData(4320))
+    session.window.resize(session.window.width() + 32, session.window.height() + 18)
     assert session._frame_size() == (7680, 4320)
+    session.window.resize(session.window.width() + 40, session.window.height())
+    assert ratio_control.currentData() == 'Individual'
+    assert labels() == ['Individual'] and resolution.currentData() == 0
     config, key = settings._plot_config
     config.set(p_key=key, p_values={'plot_settings': {
         'video_dpi': 200, 'video_format': 'GIF', 'video_aspect_ratio': 'Free',
@@ -1198,8 +1217,8 @@ def test_recording_output_geometry(qt_plot, report_summary):
     }})
     restored = PlotSettings(p_view='3D', p_video_height=720)
     restored._restore_options(p_config=config, p_key=key)
-    assert restored.video_height == 1080 and restored.video_format == 'GIF'
-    assert restored.video_aspect_ratio == '16:9' and restored.fading_curve == 'linear'
+    assert restored.video_height == 0 and restored.video_format == 'GIF'
+    assert restored.aspect_ratio == 'Individual' and restored.fading_curve == 'linear'
     report_summary('Recording dimensions', 'Six heights and three framing modes',
                    'Verified resize independence, exact 8K output and legacy settings')
 
@@ -1225,15 +1244,15 @@ def test_rolling_refresh_window(qt_plot, monkeypatch, report_summary):
     assert list(session._refresh_intervals) == list(range(3, 28))
     assert session._refresh_fps == pytest.approx(25 / sum(range(3, 28)))
     session.set_refresh_active(p_active=False)
-    frozen = session.labels[3].text()
+    frozen = session.labels[2].text()
     clock[0] += 1000
     session.complete_refresh()
-    assert session.labels[3].text() == frozen
+    assert session.labels[2].text() == frozen
     session.set_refresh_active(p_active=True)
     session.complete_refresh()
     clock[0] += 0.25
     session.complete_refresh()
-    assert session.labels[3].text() == 'FPS: 4.0'
+    assert session.labels[2].text() == 'FPS: 4.0'
     report_summary('Rolling FPS', '27 active intervals and a 1000-second pause',
                    'Verified window rollover, pause freeze and fresh resume baseline')
 
@@ -1247,21 +1266,24 @@ def test_qt_update_metrics(qt_plot, report_summary):
     figure = qt_plot._figure
     session = figure._mlpro_qt_session
     assert [label.text().split(':')[0] for label in session.labels] == [
-        'Instances', 'Updates', 'Frames', 'FPS', 'Refresh Ratio',
+        'Updates', 'Frames', 'FPS', 'Refresh Ratio',
     ]
-    assert session.labels[4].text() == 'Refresh Ratio: N/A'
+    assert session.labels[3].text() == 'Refresh Ratio: N/A'
     frames = session.frames
     qt_plot.get_plot_settings().step_rate = 100
     qt_plot.update_plot()
     assert session.updates == 1 and session.frames == frames
+    assert session.labels[0].text() == 'Updates: 0'
     qt_plot._edit_plot_option(p_name='dark_mode', p_value=False)
     assert session.frames == frames + 1 and session.updates == 1
-    assert session.labels[4].text() == f'Refresh Ratio: {100 * (frames + 1):.1f}%'
+    assert session.labels[3].text() == f'Refresh Ratio: {100 * (frames + 1):.1f}%'
 
     qt_plot._edit_plot_option(p_name='show_statusbar', p_value=False)
     qt_plot.update_plot()
     assert session.updates == 2 and session.statusbar.isHidden()
     qt_plot._edit_plot_option(p_name='show_statusbar', p_value=True)
-    assert session.labels[1].text() == 'Updates: 2'
+    assert session.labels[0].text() == 'Updates: 1'
+    qt_plot._draw_figure(p_figure=figure)
+    assert session.labels[0].text() == 'Updates: 2'
     report_summary('Qt status metrics', 'Suppressed refresh, independent draw and hidden update',
                    'Verified metric order, zero updates, ratios above 100%, and continuity')
