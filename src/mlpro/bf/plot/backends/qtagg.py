@@ -314,7 +314,7 @@ class PlotBackendqtagg(PlotBackend):
             painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
             for y in (6, 13, 20):
                 painter.drawLine(QtCore.QLineF(3, y + 0.5, 23, y + 0.5))
-        button.setIcon(QtGui.QIcon(menu_icon))
+        button.setIcon(QtGui.QIcon.fromTheme('preferences-system', QtGui.QIcon(menu_icon)))
         button.setIconSize(QtCore.QSize(26, 26))
         button.setObjectName('mlpro-plot-settings-button')
         button.setToolTip('Plot settings')
