@@ -455,7 +455,7 @@ class ChangeDetector(OAStreamTask):
 
         else:
             # Without changes the detector itself is potentially the last task refreshing the plot
-            super().update_plot(p_instances=p_instances, **p_kwargs)
+            self._update_data_plot(p_packet=packet, **p_kwargs)
 
 
 # --------------------------------------------------------------------------------------------------
