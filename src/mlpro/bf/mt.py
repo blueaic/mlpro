@@ -56,10 +56,11 @@
 # --                                - data plots
 # -- 2026-12-08  2.11.0    DA       Preserve plot call order and key task settings by workflow
 # -- 2026-12-09  2.12.0    DA       Account for the initial workflow figure refresh
+# -- 2026-12-10  2.12.1    DA       Refactoring of plot code in class Workflow
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 2.12.0 (2026-12-09)
+Ver. 2.12.1 (2026-12-10)
 
 This module provides classes for multitasking with optional interprocess communication (IPC) based
 on shared objects. Multitasking in MLPro combines multrithreading and multiprocessing and simplifies
@@ -82,6 +83,7 @@ from mlpro.bf.exceptions import *
 from mlpro.bf.various import *
 from mlpro.bf.events import *
 from mlpro.bf.plot import Figure, PlotSettings, Plottable
+
 
 
 # Public API
@@ -839,13 +841,6 @@ class Task(Async, EventManager, Plottable, Persistent, KWArgs):
         p_plot_settings: PlotSettings = None,
         p_window_title: str = None,
     ):
-        try:
-            if (not self.C_PLOT_ACTIVE) or (not self._visualize):
-                return
-        except:
-            return
-
-        self.log(Log.C_LOG_TYPE_S, 'Init plot')
 
         try:
             view = p_plot_settings.view
@@ -860,18 +855,6 @@ class Task(Async, EventManager, Plottable, Persistent, KWArgs):
         Plottable.init_plot(
             self, p_figure=p_figure, p_plot_settings=p_plot_settings, p_window_title=title
         )
-
-
-# --------------------------------------------------------------------------------------------------
-    def update_plot(self, **p_kwargs):
-        try:
-            if (not self.C_PLOT_ACTIVE) or (not self._visualize):
-                return
-        except:
-            return
-
-        self.log(Log.C_LOG_TYPE_S, 'Update plot')
-        Plottable.update_plot(self, **p_kwargs)
 
 
 
@@ -1101,7 +1084,7 @@ class Workflow(Task):
             task.init_plot(p_figure=task_figure, p_plot_settings=task_plot_settings)
 
         # 3 Initial refresh of workflow window
-        if self.get_visualization() and self._plot_own_figure:
+        if self._plot_own_figure:
             self._draw_figure(p_figure=self._figure)
             self._service_plot_events()
 
