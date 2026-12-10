@@ -473,7 +473,7 @@ class PlotBackendqtagg(PlotBackend):
                 return
             state = tuple(
                 (
-                    settings, plot, settings.view, settings.axes.get_title(),
+                    settings, plot, settings.axes, settings.axes.get_title(),
                     figure._mlpro_axes[settings.axes],
                 )
                 for settings, plot in plots.items()
@@ -481,7 +481,6 @@ class PlotBackendqtagg(PlotBackend):
             state += (
                 figure._mlpro_settings,
                 getattr(figure, '_mlpro_stream_controls', None),
-                tuple(plot for plot in figure._mlpro_plots if hasattr(plot, '_style_stream_markers')),
             )
             if not p_force and signature == state:
                 return
