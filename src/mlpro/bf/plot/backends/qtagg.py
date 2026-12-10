@@ -1068,6 +1068,7 @@ class _QtFigureSession:
         self._refresh_time = None
         self._refresh_intervals = deque(maxlen=25)
         self._refresh_active = True
+        self._settings_locked_by_play = False
         self._refresh_fps = 0.0
         self.updates = 0
         self.frames = 0
@@ -1233,7 +1234,6 @@ class _QtFigureSession:
         settings = self.figure._mlpro_settings
         if settings is None:
             return
-        dialog.setEnabled(self.writer is None)
         ratio = form.findChild(QtWidgets.QComboBox, 'aspect_ratio')
         resolution = form.findChild(QtWidgets.QComboBox, 'video_height')
         with QtCore.QSignalBlocker(ratio), QtCore.QSignalBlocker(resolution):
@@ -1373,7 +1373,7 @@ class _QtFigureSession:
         self._canvas_limits = self.canvas.minimumSize(), self.canvas.maximumSize()
         self.canvas.setFixedSize(self.canvas.size())
         self.window.setFixedSize(self.window.size())
-        self.settings_button.setEnabled(False)
+        self._sync_settings_lock()
         self._update_record_action(p_active=True)
         self.refresh_recording_form()
 
@@ -1453,6 +1453,21 @@ class _QtFigureSession:
             self._refresh_time = None
             self._refresh_intervals.clear()
 
+        if p_active != self._settings_locked_by_play:
+            self._settings_locked_by_play = p_active
+            self._sync_settings_lock()
+
+
+# --------------------------------------------------------------------------------------------------
+    def _sync_settings_lock(self) -> None:
+        """Keep settings unavailable during stream processing or recording."""
+
+        enabled = not self._settings_locked_by_play and self.writer is None
+        self.settings_button.setEnabled(enabled)
+        dialog = getattr(self.canvas, '_mlpro_settings_dialog', None)
+        if dialog is not None:
+            dialog.setEnabled(enabled)
+
 
 # --------------------------------------------------------------------------------------------------
     def stop(self, p_error: Exception | None = None) -> None:
@@ -1470,7 +1485,7 @@ class _QtFigureSession:
         if writer is None:
             return
         self.writer = None
-        self.settings_button.setEnabled(True)
+        self._sync_settings_lock()
         self.canvas.setMinimumSize(self._canvas_limits[0])
         self.canvas.setMaximumSize(self._canvas_limits[1])
         self.window.setMinimumSize(self._window_limits[0])
