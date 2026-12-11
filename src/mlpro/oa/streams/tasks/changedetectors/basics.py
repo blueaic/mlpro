@@ -19,10 +19,11 @@
 # -- 2025-07-15  1.5.2     DA/DS    Class Change: removed self._event_id
 # -- 2025-10-07  1.6.0     DA       Class Change: new attribute status_changed
 # -- 2026-12-08  1.6.1     DA       Exclude control packets from change plotting
+# -- 2026-12-10  1.6.2     DA       Count delegated change plots as one update per figure
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 1.6.1 (2026-12-08)
+Ver. 1.6.2 (2026-12-10)
 
 This module provides templates for change detection to be used in the context of online adaptivity.
 """
@@ -454,7 +455,7 @@ class ChangeDetector(OAStreamTask):
 
         else:
             # Without changes the detector itself is potentially the last task refreshing the plot
-            super().update_plot(p_instances=p_instances, **p_kwargs)
+            self._update_data_plot(p_packet=packet, **p_kwargs)
 
 
 # --------------------------------------------------------------------------------------------------

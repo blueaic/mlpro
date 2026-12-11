@@ -88,7 +88,7 @@ When an external instance dictionary starts a new workflow cycle, the workflow r
 **Range of asynchronicity.** StreamTask and StreamWorkflow inherit MLPro's multitasking concepts. Their ``p_range_max`` setting controls the permitted execution range, from synchronous execution to thread- or process-based execution where supported. DSP pipelines can therefore retain the same logical task graph while adapting execution to the application environment.
 
 **Interactive execution.** A visual workflow running synchronously on the GUI thread with a
-usable Qt master toolbar opens paused. Select ``p_range_max=Range.C_RANGE_NONE`` when constructing
+usable MLPro toolbar on the Qt master opens paused. Select ``p_range_max=Range.C_RANGE_NONE`` when constructing
 the workflow for this mode. Arrange the master, task and helper windows before selecting
 the **Play/Pause** toolbar action or **Step Forward**. One step admits one complete call to
 :meth:`~mlpro.bf.streams.basics.StreamWorkflow.run` and counts it after the successors finish.
@@ -144,11 +144,29 @@ task and master figures draw any pending changes and service events, even when c
 final waiting are disabled. The workflow also checks event-driven helpers outside the
 packet graph. This redraw bypasses the step rate and refresh ceiling and preserves the
 automatic draw timestamp and camera position. Clean figures need no redraw.
+Active recordings, including those on independent task and helper figures, are finalized after
+the last eligible draw and before optional inspection. Early End finishes admitted work before
+finalizing its recordings.
+
+With the Qt status bar enabled, a workflow figure counts ordinary new entries at workflow input
+after successful processing. A task with its own figure counts entries at its resolved task input.
+Tasks sharing the workflow figure do not count their downstream deliveries again. Obsolete
+entries and control packets, including end of stream, do not increase the count.
+Updates counts every admitted Plottable update call, including delegated calls, even when the
+refresh ceiling suppresses a draw. Comparing Updates with Instances shows plotting activity
+for the processed input volume. Instances is shown only on stream figures. Status values are
+published at completed refreshes. A refresh during processing shows the latest credited input. Frames counts visible
+refreshes, and Refresh Ratio shows Frames divided by Updates as a percentage. The ratio is
+unavailable before the first update and can exceed 100% after independent redraws.
+The status bar also shows the rolling refresh rate over up to 25 intervals.
+Pause freezes the rate. Play or a new Step starts a fresh measurement window, and
+synchronous recording contributes to the measured intervals. Pause suspends recording frame
+submission, and Step captures only eligible refreshes produced by the admitted work.
 
 With ``p_wait_at_end=True`` and eligible Qt controls, the plots stay open after the final
 redraw for inspection, native navigation, live settings and Save. Press **End** to return
 from the scenario.
-Use End for normal termination rather than closing the master window.
+End returns from the scenario with the final figure still available for inspection.
 
 **Visualization and helpers.** StreamTask and StreamWorkflow provide default 2D, 3D, and nD visualization for numeric feature data. The current stream subsystem also provides **StreamHelper** and **StreamTaskHelper** as extension points for additional task-related visualization or event-driven helper functionality without putting that logic into the processing task itself.
 

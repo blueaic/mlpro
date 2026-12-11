@@ -59,10 +59,11 @@
 # -- 2026-10-06  2.0.0     DA       Refactoring and extension
 # -- 2026-11-15  2.1.0     DA       New constant ClusterAction.C_RESULT_SCOPE_NONZERO
 # -- 2026-12-08  2.1.1     DA       Exclude control packets from cluster plotting
+# -- 2026-12-10  2.1.2     DA       Count delegated cluster plots as one update per figure
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 2.1.1 (2026-12-08)
+Ver. 2.1.2 (2026-12-10)
 
 This module provides a template class for online cluster analysis.
 """

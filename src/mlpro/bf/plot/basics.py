@@ -83,13 +83,16 @@
 # -- 2026-12-08  3.8.0     DA       Persist plot settings and reconcile live bindings
 # --                                - Measure draw starts and flush pending figures at exhaustion
 # -- 2026-12-09  3.9.0     DA       Refactoring class Plottable
+# --                                - Bind Qt recording preferences and refresh accounting
+# --                                - Persist output height and migrate old recording preferences
 # --                                - inactive visualization redirects all api methods to _disabled()
 # --                                - checks for active visualization removed from numerous methods
 # --                                - Persist canvas, plane, depth and marker settings
+# -- 2026-12-10  3.10.0    DA       Persist fixed framing and count logical Qt plot updates
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 3.9.0 (2026-12-09)
+Ver. 3.10.0 (2026-12-10)
 
 This module provides various classes related to data plotting.
 
@@ -230,11 +233,11 @@ class PlotSettings(KWArgs):
     p_3d_depthshade_minalpha : float or None, optional
         Native opacity floor from zero to one where the artist's baseline can be restored.
     p_temporal_fading : bool, optional
-        Fade retained 3D stream observations by visible age. Defaults to False.
+        Fade retained 2D and 3D stream observations by visible age. Defaults to False.
     p_fading_min_alpha : float, optional
         Opacity multiplier for the oldest observation. Defaults to 0.1.
     p_fading_curve : {'linear', 'exponential'}, optional
-        Normalized age weighting. Defaults to 'linear'.
+        Normalized age weighting. Defaults to 'exponential'.
     p_marker_shape : str or None, optional
         Native named marker. None uses the data plot's semantic marker.
     p_marker_size, p_marker_edge_width : float or None, optional
@@ -243,6 +246,17 @@ class PlotSettings(KWArgs):
         Marker opacity from zero to one. None uses the native style.
     p_marker_edge_color, p_marker_fill_color : color or None, optional
         Native edge and fill colors. None uses the semantic color.
+    p_show_statusbar : bool, optional
+        Show instances, plot updates, refreshes, rolling FPS and refresh ratio in Qt. Default True.
+    p_aspect_ratio : str, optional
+        Drawable canvas framing. Defaults to 'Individual'.
+    p_video_enabled : bool, optional
+        Enable the Record action. Defaults to False.
+    p_video_format : str, optional
+        Native recording format. Defaults to 'MP4'.
+    p_video_height, p_video_fps, p_video_crf : int, optional
+        Recording height in pixels, nominal playback rate and MP4 compression quality.
+        Height zero uses drawable pixels. Defaults are zero, 25 frames per second and CRF 18.
     p_show_controls, p_start_paused, p_wait_at_end : bool, optional
         Show eligible stream controls, start paused, and wait at exhaustion. All default to True.
     p_step_size : int, optional
@@ -303,8 +317,19 @@ class PlotSettings(KWArgs):
         'marker_fill_color',
     )
 
+    _video_choices = {
+        'video_format': ('MP4', 'GIF'),
+        'aspect_ratio': ('Individual', '4:3', '16:9', '1:1'),
+        'video_enabled': (False, True),
+        'video_height': (0, 480, 720, 1080, 1440, 2160, 4320),
+        'video_fps': (15, 25, 30, 60),
+        'video_crf': (12, 18, 23, 28),
+    }
+
     _editable_options = (
         *_style_options,
+        *_video_choices,
+        'show_statusbar',
         'view_3d_image_planes',
         'dark_mode',
         'show_axes',
@@ -379,13 +404,20 @@ class PlotSettings(KWArgs):
         p_3d_depthshade_minalpha: float | None = None,
         p_temporal_fading: bool = False,
         p_fading_min_alpha: float = 0.1,
-        p_fading_curve: str = 'linear',
+        p_fading_curve: str = 'exponential',
         p_marker_shape: str | None = None,
         p_marker_size: float | None = None,
         p_marker_alpha: float | None = None,
         p_marker_edge_color: object = None,
         p_marker_edge_width: float | None = None,
         p_marker_fill_color: object = None,
+        p_show_statusbar: bool = True,
+        p_video_format: str = 'MP4',
+        p_aspect_ratio: str = 'Individual',
+        p_video_height: int = 0,
+        p_video_enabled: bool = False,
+        p_video_fps: int = 25,
+        p_video_crf: int = 18,
         **p_kwargs,
     ):
 
@@ -406,6 +438,13 @@ class PlotSettings(KWArgs):
 
         # Validate settings through the same rules used by the live editor.
         for name, value in (
+            ('show_statusbar', p_show_statusbar),
+            ('video_format', p_video_format),
+            ('aspect_ratio', p_aspect_ratio),
+            ('video_enabled', p_video_enabled),
+            ('video_height', p_video_height),
+            ('video_fps', p_video_fps),
+            ('video_crf', p_video_crf),
             ('step_rate', p_step_rate),
             ('force_fg', p_force_fg),
             ('max_fps', p_max_fps),
@@ -506,6 +545,14 @@ class PlotSettings(KWArgs):
         """
 
         # 1. Normalize the supported types and ranges.
+        if p_name in self._video_choices:
+            if (
+                p_value not in self._video_choices[p_name]
+                or type(p_value) is not type(self._video_choices[p_name][0])
+            ):
+                raise ParamError(f'Invalid value for {p_name}: {p_value!r}')
+            return p_value
+
         match p_name:
             case 'step_rate' | 'step_size' | 'plot_horizon':
                 valid = isinstance(p_value, Integral) and not isinstance(p_value, bool)
@@ -531,6 +578,7 @@ class PlotSettings(KWArgs):
                 | 'show_axes'
                 | 'show_grids'
                 | 'show_legend'
+                | 'show_statusbar'
                 | 'force_fg'
                 | 'view_3d_auto_rotate'
                 | 'show_controls'
@@ -665,6 +713,11 @@ class PlotSettings(KWArgs):
         if not isinstance(saved, dict):
             return
 
+        # Older recording ratios did not represent a saved canvas preference.
+        if 'aspect_ratio' not in saved and ('video_aspect_ratio' in saved or 'video_dpi' in saved):
+            self.aspect_ratio = 'Individual'
+            self.video_height = 0
+
         for name in self._editable_options:
             if name in saved:
                 try:
@@ -676,6 +729,9 @@ class PlotSettings(KWArgs):
                         self._set_option(p_name=name, p_value=saved[name])
                 except (ParamError, OverflowError):
                     continue
+
+        if self.aspect_ratio == 'Individual':
+            self.video_height = 0
 
 
 # --------------------------------------------------------------------------------------------------
@@ -779,10 +835,7 @@ class PlotSettings(KWArgs):
             True, if the specified plotting object was the last one registering. False otherwise.
         """
 
-        try:
-            return p_plot_obj == self._last_registered
-        except:
-            return False
+        return p_plot_obj == self._last_registered
 
 
 # --------------------------------------------------------------------------------------------------
@@ -852,6 +905,13 @@ class PlotSettings(KWArgs):
             p_max_fps=self.max_fps,
             p_max_instances_per_sec=self.max_instances_per_sec,
             p_show_legend=self.show_legend,
+            p_show_statusbar=self.show_statusbar,
+            p_video_format=self.video_format,
+            p_aspect_ratio=self.aspect_ratio,
+            p_video_enabled=self.video_enabled,
+            p_video_height=self.video_height,
+            p_video_fps=self.video_fps,
+            p_video_crf=self.video_crf,
             p_dark_mode=self.dark_mode,
             p_show_axes=self.show_axes,
             p_show_grids=self.show_grids,
@@ -903,15 +963,10 @@ class PlotSettings(KWArgs):
 # --------------------------------------------------------------------------------------------------
 class Plottable:
     """
-    Property class that inherits the ability to be plottable. The class is prepared for plotting
-    with
-    MatPlotLib but not restricted to it. Three different views are supported:
+    Provide synchronous 2D, 3D and multidimensional visualization.
 
-    2D: 2-dimensional plot
-    3D: 3-dimensional plot
-    ND: Multidimensional plot
-
-    See class Plotsettings for further detais.
+    The Qt figure host owns recording preferences and status metrics. A recording captures
+    completed plot refreshes of every binding on its figure through the native movie writer.
 
     Parameters
     ----------
@@ -1195,7 +1250,7 @@ class Plottable:
 
         # 5 In standalone mode: refresh figure
         if self._plot_own_figure:
-            self._figure.canvas.draw()
+            self._draw_figure(p_figure=self._figure)
             self._service_plot_events()
 
         # 6 Marker to ensure that initialization runs only once
@@ -1334,12 +1389,10 @@ class Plottable:
         """
 
         # 1. Maintain the existing step-rate counter.
-        self._plot_settings._plot_step_counter = mod(
-            self._plot_settings._plot_step_counter + 1, self._plot_settings.step_rate
-        )
+        settings = self._plot_settings
+        settings._plot_step_counter = mod(settings._plot_step_counter + 1, settings.step_rate)
 
         # 2. Check demand and the ceiling for this figure before changing its camera.
-        settings = self._plot_settings
         figure = self._figure
         if settings._plot_step_counter != 0 or not settings._refresh_required:
             if self._plot_backend.on_gui_thread():
@@ -1374,9 +1427,8 @@ class Plottable:
                     )
 
         self._refresh_plot()
-        for plot in figure._mlpro_plots:
-            plot.get_plot_settings()._refresh_required = False
-        settings._refresh_required = False
+        for bound_settings in figure._mlpro_bound_settings:
+            bound_settings._refresh_required = False
 
 
 # --------------------------------------------------------------------------------------------------
@@ -1395,14 +1447,19 @@ class Plottable:
 
         # 2. Record the start of the automatic draw before rendering and servicing events.
         self._figure._mlpro_last_draw = monotonic()
-        self._figure.canvas.draw()
+        self._draw_figure(p_figure=self._figure)
         self._service_plot_events()
 
 
 # --------------------------------------------------------------------------------------------------
-    def _draw_pending_plot(self) -> None:
+    def _draw_pending_plot(self, p_service_events: bool = True) -> None:
         """
         Draw pending changes on this figure without advancing automatic refresh state.
+
+        Parameters
+        ----------
+        p_service_events : bool, optional
+            Service Qt callbacks after rendering. Disable while closing the window.
         """
 
         # 1. A live figure can have pending updates from any of its bindings.
@@ -1410,7 +1467,7 @@ class Plottable:
             return
 
         figure = self._figure
-        if not any(settings._refresh_required for settings, _ in figure._mlpro_plots.values()):
+        if not any(settings._refresh_required for settings in figure._mlpro_bound_settings):
             return
 
 
@@ -1420,10 +1477,30 @@ class Plottable:
                 legend = axes.get_legend()
                 if legend is not None:
                     legend.set_visible(False)
-        figure.canvas.draw()
-        for settings, _ in figure._mlpro_plots.values():
+        self._draw_figure(p_figure=figure)
+        for settings in figure._mlpro_bound_settings:
             settings._refresh_required = False
-        self._service_plot_events()
+        if p_service_events:
+            self._service_plot_events()
+
+
+# --------------------------------------------------------------------------------------------------
+    @staticmethod
+    def _draw_figure(p_figure: Figure) -> None:
+        """
+        Render a requested on-screen refresh and account for it once.
+
+        Parameters
+        ----------
+        p_figure : Figure
+            Figure to render on its existing canvas.
+        """
+
+        # 1. Capture only after the native draw has completed.
+        p_figure.canvas.draw()
+        session = getattr(p_figure, '_mlpro_qt_session', None)
+        if session is not None:
+            session.complete_refresh()
 
 
 # --------------------------------------------------------------------------------------------------
@@ -1509,15 +1586,23 @@ class Plottable:
         for plot, (_, axes) in bindings.items():
             owners.setdefault(axes, plot)
         p_figure._mlpro_axes = owners
+        p_figure._mlpro_bound_settings = {settings for settings, _ in bindings.values()}
 
         # 2. Prefer the actual window host, falling back to the first external binding.
         host = next((plot for plot in bindings if plot._plot_own_figure), None)
         if host is None:
             host = next(iter(bindings), None)
         settings = bindings[host][0] if host is not None else None
+        p_figure._mlpro_host = host
+        session = getattr(p_figure, '_mlpro_qt_session', None)
+        if session is not None:
+            session.set_instance_metric(p_enabled=getattr(host, '_has_plot_input_boundary', False))
         if settings is not p_figure._mlpro_settings:
             p_figure._mlpro_settings = settings
             if settings is not None:
+                session = getattr(p_figure, '_mlpro_qt_session', None)
+                if session is not None:
+                    session.apply_settings(p_resize=False)
                 p_figure.set_facecolor('black' if settings.dark_mode else 'white')
                 if self._plot_backend.C_EDITABLE_SETTINGS:
                     self._plot_backend.set_foreground(
@@ -1792,10 +1877,20 @@ class Plottable:
 
         # 1. Update the shared configuration before touching figures.
         settings = self._plot_settings
+        figures = {plot._figure for plot in settings._registered_obj}
+        if p_name in settings._video_choices:
+            for figure in figures:
+                session = getattr(figure, '_mlpro_qt_session', None)
+                if session is not None and figure._mlpro_settings is settings:
+                    if session.writer is not None:
+                        raise ParamError('Stop recording before changing video settings.')
         previous_planes = settings.view_3d_image_planes
+        previous_ratio = settings.aspect_ratio
         settings._set_option(p_name=p_name, p_value=p_value)
         settings._save_option(p_name=p_name)
-        figures = {plot._figure for plot in settings._registered_obj}
+        if p_name == 'aspect_ratio' and settings.aspect_ratio != previous_ratio:
+            settings._set_option(p_name='video_height', p_value=0)
+            settings._save_option(p_name='video_height')
         if p_name in (
             'max_fps',
             'max_instances_per_sec',
@@ -1811,7 +1906,22 @@ class Plottable:
 
         # 2. Update the affected figure, axes and data artists on the GUI thread.
         for figure in figures:
+            if p_name.startswith('view_3d_') and settings.axes.name != '3d':
+                continue
+            if p_name == 'plot_horizon' and settings.view != PlotSettings.C_VIEW_ND:
+                continue
+            if p_name.startswith(('marker_', 'fading_', 'temporal_')) and (
+                settings.view == PlotSettings.C_VIEW_ND
+            ):
+                continue
+
             if figure._mlpro_settings is settings:
+                session = getattr(figure, '_mlpro_qt_session', None)
+                if session is not None and (p_name in settings._video_choices
+                                            or p_name == 'show_statusbar'):
+                    session.apply_settings(p_resize=p_name == 'aspect_ratio')
+                    if p_name != 'aspect_ratio':
+                        continue
                 if p_name == 'dark_mode':
                     figure.set_facecolor('black' if settings.dark_mode else 'white')
                 elif 'background' in p_name or 'foreground' in p_name:
@@ -1836,7 +1946,10 @@ class Plottable:
                     plot._on_plot_option_changed(p_name=p_name)
 
             if p_name != 'force_fg':
-                figure.canvas.draw_idle()
+                if getattr(figure, '_mlpro_qt_session', None) is None:
+                    figure.canvas.draw_idle()
+                else:
+                    self._draw_figure(p_figure=figure)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -1944,30 +2057,28 @@ class Plottable:
         """
 
         # 1 Plot already initialized?
-        try:
-            if not self._plot_initialized:
-                self.init_plot()
-        except:
+        if not self._plot_initialized:
             self.init_plot()
 
+        settings = self._plot_settings
 
         # 2 Check the assigned/required detail level
-        if (self._plot_settings.detail_level > 0) and (
-            self._plot_settings.detail_level < self.plot_detail_level
-        ):
+        if 0 < settings.detail_level < self.plot_detail_level:
             return
 
 
-        # 3 Call of all required plot methods
-        view = self._plot_settings.view
-        result = self._plot_methods[view][1](p_settings=self._plot_settings, **p_kwargs)
-        self._plot_settings._refresh_required = (
-            self._plot_settings._refresh_required or (result is None) or result
-        )
+        # 3. Count an admitted update before deciding whether it warrants a refresh.
+        session = getattr(self._figure, '_mlpro_qt_session', None)
+        if session is not None:
+            session.updates += 1
+
+        # 4. Call the update method for the active view.
+        result = self._plot_methods[settings.view][1](p_settings=settings, **p_kwargs)
+        settings._refresh_required = settings._refresh_required or (result is None) or result
 
 
-        # 4 The last plotting object for the figure refreshs the plot
-        if self._plot_settings.is_last_registered(p_plot_obj=self):
+        # 5. Let the last registered object refresh the figure.
+        if settings.is_last_registered(p_plot_obj=self):
             self.refresh_plot()
 
 
@@ -2107,6 +2218,9 @@ class Plottable:
                         settings.axes = None
 
         if p_rebind:
+            figure._mlpro_bound_settings = {
+                bound_settings for bound_settings, _ in figure._mlpro_plots.values()
+            }
             return
 
         self._update_plot_owners(p_figure=figure)

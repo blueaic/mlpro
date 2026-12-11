@@ -8,11 +8,14 @@
 # -- 2026-12-07  1.0.0     DA       Verify live plotting and Qt workflow interaction
 # -- 2026-12-08  1.1.0     DA       Verify native toolbar, settings restore and suppressed redraws
 # --                                - Verify final redraw of tasks, master and helpers
-# -- 2026-12-09  1.2.0     DA       Verify 3D stream fading and native marker choices
+# -- 2026-12-09  1.2.0     DA       Verify 2D and 3D fading and native marker choices
+# --                                - Verify ND histories and workflow recording boundaries
+# --                                - Verify the rolling refresh window during admitted steps
+# -- 2026-12-10  1.3.0     DA       Verify inactive settings and delegated update counts
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 1.2.0 (2026-12-09)
+Ver. 1.3.0 (2026-12-10)
 
 Verify plot ownership, automatic refresh and native Qt workflow interaction.
 """
@@ -114,7 +117,7 @@ def test_toolbar_settings_and_final_inspection(
     def button(p_label):
         return next(
             action
-            for action in master.canvas.toolbar.actions()
+            for action in master.canvas._mlpro_toolbar.actions()
             if action.text().replace('&', '') == p_label
         )
 
@@ -251,7 +254,7 @@ def test_ineligible_controls_do_not_wait(qt_demo, p_mode, monkeypatch, report_su
     if p_mode == 'hidden':
         workflow.get_plot_settings().show_controls = False
     elif p_mode == 'toolbar-free':
-        workflow._figure.canvas.toolbar.hide()
+        workflow._figure.canvas._mlpro_toolbar.hide()
     else:
         from mlpro.bf.mt import Range
 
@@ -710,7 +713,8 @@ def test_visual_instance_pacing(qt_demo, monkeypatch, report_summary):
 
 
 # --------------------------------------------------------------------------------------------------
-def test_3d_observation_fading_reuses_scatter(qt_demo, report_summary):
+@pytest.mark.parametrize('p_view', ['2D', '3D'], ids=['2d', '3d'])
+def test_observation_fading_reuses_scatter(qt_demo, report_summary, p_view):
     """
     Rank visible observations across append, removal and retention.
     """
@@ -722,6 +726,11 @@ def test_3d_observation_fading_reuses_scatter(qt_demo, report_summary):
     from matplotlib import rcParams
 
     workflow = qt_demo.get_workflow()
+    view_3d = p_view == '3D'
+    if not view_3d:
+        workflow.remove_plot(p_refresh=False)
+        workflow.init_plot(p_plot_settings=PlotSettings(p_view=p_view, p_view_autoselect=False))
+    artist_name = '_plot_3d_plot' if view_3d else '_plot_2d_plot'
     settings = workflow.get_plot_settings()
     settings.step_rate = 100
     settings.data_horizon = 3
@@ -730,47 +739,57 @@ def test_3d_observation_fading_reuses_scatter(qt_demo, report_summary):
     observations = [next(qt_demo._iterator) for _ in range(5)]
     first = observations[0]
     workflow.update_plot(p_instances={first.id: ('+', first)})
-    scatter = workflow._plot_3d_plot
+    scatter = getattr(workflow, artist_name)
     assert list(settings.axes.collections) == [scatter]
     assert not settings.axes.lines
-    assert not scatter.get_depthshade()
-    workflow._edit_plot_option(p_name='view_3d_depthshade', p_value=True)
-    workflow._edit_plot_option(p_name='view_3d_depthshade_minalpha', p_value=0.75)
-    assert scatter.get_depthshade()
-    assert scatter._mlpro_applied_depth == (True, 0.75)
-    workflow._edit_plot_option(p_name='view_3d_depthshade', p_value=None)
-    assert not scatter.get_depthshade()
+    if view_3d:
+        assert not scatter.get_depthshade()
+        workflow._edit_plot_option(p_name='view_3d_depthshade', p_value=True)
+        workflow._edit_plot_option(p_name='view_3d_depthshade_minalpha', p_value=0.75)
+        assert scatter.get_depthshade()
+        assert scatter._mlpro_applied_depth == (True, 0.75)
+        workflow._edit_plot_option(p_name='view_3d_depthshade', p_value=None)
+        assert not scatter.get_depthshade()
+    else:
+        assert not hasattr(scatter, 'get_depthshade')
     workflow._edit_plot_option(p_name='temporal_fading', p_value=True)
     assert np.allclose(scatter.get_facecolors()[:, 3], [0.5])
     workflow.update_plot(p_instances={item.id: ('+', item) for item in observations[1:4]})
-    assert workflow._plot_3d_plot is scatter
+    assert getattr(workflow, artist_name) is scatter
     assert workflow._plot_inst_ids == [item.id for item in observations[1:4]]
     workflow._figure.canvas.draw()
-    assert np.allclose(np.sort(scatter.get_facecolors()[:, 3]), [0.05, 0.275, 0.5])
+    weight = (math.exp(-2) - math.exp(-4)) / (1 - math.exp(-4))
+    assert settings.fading_curve == 'exponential'
+    assert np.allclose(np.sort(scatter.get_facecolors()[:, 3]), [0.05, 0.05 + 0.45 * weight, 0.5])
 
     # 2. Remove an interior observation and add one at the end of the retained order.
-    workflow._edit_plot_option(p_name='fading_curve', p_value='exponential')
+    workflow._edit_plot_option(p_name='fading_curve', p_value='linear')
     middle, newest = observations[2], observations[4]
     workflow.update_plot(p_instances={middle.id: ('-', middle), newest.id: ('+', newest)})
     assert workflow._plot_inst_ids == [observations[i].id for i in (1, 3, 4)]
-    weight = (math.exp(-2) - math.exp(-4)) / (1 - math.exp(-4))
     workflow._figure.canvas.draw()
-    assert np.allclose(np.sort(scatter.get_facecolors()[:, 3]), [0.05, 0.05 + 0.45 * weight, 0.5])
+    assert np.allclose(np.sort(scatter.get_facecolors()[:, 3]), [0.05, 0.275, 0.5])
 
     # 3. Toggle fading and style while retaining the same scatter and limits.
     axes = settings.axes
-    limits = axes.get_xlim3d(), axes.get_ylim3d(), axes.get_zlim3d()
-    workflow._edit_plot_option(p_name='view_3d_depthshade_minalpha', p_value=0.75)
-    assert not scatter.get_depthshade()
-    workflow._edit_plot_option(p_name='view_3d_depthshade', p_value=True)
-    assert scatter.get_depthshade()
-    assert scatter._mlpro_applied_depth == (True, 0.75)
-    workflow._edit_plot_option(p_name='view_3d_depthshade_minalpha', p_value=None)
-    assert scatter._mlpro_applied_depth == (True, rcParams['axes3d.depthshade_minalpha'])
+    limits = (axes.get_xlim(), axes.get_ylim())
+    if view_3d:
+        limits += (axes.get_zlim(),)
+        workflow._edit_plot_option(p_name='view_3d_depthshade_minalpha', p_value=0.75)
+        assert not scatter.get_depthshade()
+        workflow._edit_plot_option(p_name='view_3d_depthshade', p_value=True)
+        assert scatter.get_depthshade()
+        assert scatter._mlpro_applied_depth == (True, 0.75)
+        workflow._edit_plot_option(p_name='view_3d_depthshade_minalpha', p_value=None)
+        assert scatter._mlpro_applied_depth == (True, rcParams['axes3d.depthshade_minalpha'])
     workflow._edit_plot_option(p_name='temporal_fading', p_value=False)
-    assert workflow._plot_3d_plot is scatter and list(axes.collections) == [scatter]
-    assert scatter.get_depthshade()
-    assert limits == (axes.get_xlim3d(), axes.get_ylim3d(), axes.get_zlim3d())
+    assert getattr(workflow, artist_name) is scatter and list(axes.collections) == [scatter]
+    if view_3d:
+        assert scatter.get_depthshade()
+    current_limits = (axes.get_xlim(), axes.get_ylim())
+    if view_3d:
+        current_limits += (axes.get_zlim(),)
+    assert limits == current_limits
     workflow._edit_plot_option(p_name='marker_shape', p_value=None)
     workflow._edit_plot_option(p_name='marker_alpha', p_value=None)
     from matplotlib.markers import MarkerStyle
@@ -785,9 +804,12 @@ def test_3d_observation_fading_reuses_scatter(qt_demo, report_summary):
     assert not workflow._plot_inst_ids
     workflow._figure.canvas.draw()
     assert len(scatter.get_offsets()) == 0
-    workflow._remove_plot_3d()
+    if view_3d:
+        workflow._remove_plot_3d()
+    else:
+        workflow._remove_plot_2d()
     assert scatter not in axes.collections
-    report_summary('3D stream fading', 'Singleton, retention, removal and two curves',
+    report_summary(f'{p_view} stream fading', 'Singleton, retention, removal and two curves',
                    'Scatter identity, style restoration, empty history and cleanup verified')
 
 
@@ -819,7 +841,7 @@ def test_qt_data_point_choices_and_eligibility(qt_demo, report_summary):
         return {widget.text(): widget for widget in dialog.findChildren(QtWidgets.QToolButton)}
 
     groups_3d = groups()
-    parent = groups_3d['3D Data Points']
+    parent = groups_3d['2D/3D Data Points']
     fading = groups_3d['Temporal Fading']
     styling = groups_3d['Marker Style']
     assert not parent.isChecked() and not fading.isVisible() and not styling.isVisible()
@@ -840,6 +862,8 @@ def test_qt_data_point_choices_and_eligibility(qt_demo, report_summary):
     scroll = dialog.findChild(QtWidgets.QScrollArea)
     form = scroll.widget()
     toggle = dialog.findChild(QtWidgets.QCheckBox, 'temporal_fading')
+    dialog.resize(dialog.width(), 360)
+    QtWidgets.QApplication.processEvents()
     scroll.ensureWidgetVisible(toggle)
     value = scroll.verticalScrollBar().value()
     assert value > 0
@@ -859,8 +883,9 @@ def test_qt_data_point_choices_and_eligibility(qt_demo, report_summary):
         task.init_plot(p_figure=figure, p_plot_settings=other)
         try:
             selector.setCurrentIndex(selector.findData(other))
-            assert '3D Data Points' not in groups()
-            assert ('Marker Style' in groups()) == (view == '2D')
+            assert '2D/3D Data Points' in groups()
+            assert '3D Camera and Depth Shading' in groups()
+            assert list(groups()).index('Marker Style') < list(groups()).index('Temporal Fading')
         finally:
             task.remove_plot(p_refresh=False)
     selector.setCurrentIndex(selector.findData(settings))
@@ -913,3 +938,340 @@ def test_normalizer_3d_scatter_uses_renormalized_history(qt_demo, monkeypatch, r
 
     report_summary('Normalizer 3D scatter', 'MinMax retained history and a new observation',
                    'Renormalized coordinates reached the same native artist')
+
+
+# --------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize('p_boundary', ['exhaustion', 'end'])
+def test_recording_at_workflow_boundaries(qt_demo, monkeypatch, tmp_path, report_summary, p_boundary):
+    """
+    Finalize independent figure recordings at a workflow boundary and count host input once.
+    """
+
+    # 1. Step a batch through master, shared task and independent task.
+    from matplotlib.animation import PillowWriter
+    from matplotlib.backends.qt_compat import QtWidgets
+
+    from mlpro.bf.streams import StreamTask
+    from mlpro.bf.various import Log
+
+    class Embedded(StreamTask):
+        C_PLOT_STANDALONE = False
+
+        def _run(self, p_instances):
+            p_instances.clear()
+
+    workflow = qt_demo.get_workflow()
+    embedded = Embedded(p_name='embedded', p_visualize=True, p_logging=Log.C_LOG_NOTHING)
+    workflow.add_task(p_task=embedded)
+    workflow.init_plot()
+    workflow._edit_plot_option(p_name='wait_at_end', p_value=False)
+    history = workflow.get_tasks()[0]
+    master_session = workflow._figure._mlpro_qt_session
+    history_session = history._figure._mlpro_qt_session
+    assert embedded._figure is workflow._figure
+    assert master_session is not history_session
+    events = []
+    destination = [tmp_path / 'master.gif', tmp_path / 'history.gif']
+
+    def setup(p_writer, fig, outfile, dpi):
+        p_writer.fig, p_writer.outfile, p_writer.dpi = fig, outfile, dpi
+        events.append((fig, 'setup'))
+
+    def grab(p_writer):
+        events.append((p_writer.fig, 'grab'))
+
+    def finish(p_writer):
+        p_writer.outfile.write_bytes(b'complete')
+        events.append((p_writer.fig, 'finish'))
+
+    monkeypatch.setattr(PillowWriter, 'setup', setup)
+    monkeypatch.setattr(PillowWriter, 'grab_frame', grab)
+    monkeypatch.setattr(PillowWriter, 'finish', finish)
+    paths = iter(destination)
+    monkeypatch.setattr(QtWidgets.QFileDialog, 'getSaveFileName', lambda *_: (str(next(paths)), ''))
+    for plot, session in ((workflow, master_session), (history, history_session)):
+        plot._edit_plot_option(p_name='video_format', p_value='GIF')
+        plot._edit_plot_option(p_name='video_enabled', p_value=True)
+        plot.get_plot_settings().step_rate = 1
+        plot.get_plot_settings().max_fps = 0
+        session.record_action.trigger()
+
+    assert workflow._prepare_controls()
+    assert not master_session._refresh_active and not history_session._refresh_active
+    workflow.step()
+    assert master_session._refresh_active and history_session._refresh_active
+    samples = [next(qt_demo._iterator) for _ in range(3)]
+    workflow.run(p_instances={item.id: ('+', item) for item in samples})
+    assert master_session.instances == history_session.instances == 3
+    assert master_session._instance_widgets[0].text() == 'Instances: 3'
+    assert history_session._instance_widgets[0].text() == 'Instances: 3'
+    assert workflow._step_remaining == 0
+    assert not master_session._refresh_active and not history_session._refresh_active
+    for session in (master_session, history_session):
+        assert [operation for figure, operation in events if figure is session.figure] == [
+            'setup', 'grab',
+        ]
+        session.complete_refresh()
+        assert [operation for figure, operation in events if figure is session.figure] == [
+            'setup', 'grab',
+        ]
+
+    # 2. Flush pending frames at exhaustion or End before releasing the writers.
+    if p_boundary == 'exhaustion':
+        eos = InstanceEOS()
+        workflow.run(p_instances={eos.id: ('+', eos)})
+        assert workflow._controls.exhausted
+    else:
+        workflow.end()
+        workflow.run(p_instances={samples[-1].id: ('+', samples[-1])})
+    for session, output in zip((master_session, history_session), destination):
+        assert [operation for figure, operation in events if figure is session.figure] == [
+            'setup', 'grab', 'finish'
+        ]
+        assert output.read_bytes() == b'complete'
+        assert session.writer is None and session.instances == 3
+    report_summary('Workflow recording boundary', p_boundary,
+                   'Master and independent task finalized after their pending refresh')
+
+
+# --------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize('p_task', ['minmax', 'z-transform', 'moving-average'])
+def test_nd_history_numeric_features_and_renormalization(
+    qt_demo, monkeypatch, report_summary, p_task
+):
+    """
+    Preserve retention, timestamp conversion and feature indices in an adaptive ND plot.
+    """
+
+    # 1. Bind numeric and non-numeric dimensions in the same feature space.
+    from datetime import timedelta
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    from mlpro.bf.math import Element, ESpace
+    from mlpro.bf.streams import Feature, Instance
+    from mlpro.bf.various import Log
+    from mlpro.oa.streams.tasks.normalizers.minmax import NormalizerMinMax
+    from mlpro.oa.streams.tasks.normalizers.ztrans import NormalizerZTransform
+    from mlpro.oa.streams.tasks.statistics.moving_average import MovingAverage
+
+    space = ESpace()
+    for name, base_set in (('x', 'R'), ('label', 'DO'), ('y', 'R')):
+        space.add_dim(Feature(p_name_short=name, p_base_set=base_set, p_logging=Log.C_LOG_NOTHING))
+
+    def observation(p_id, p_x, p_y):
+        element = Element(p_set=space)
+        element.set_values(p_values=[p_x, 'class', p_y])
+        instance = Instance(p_feature_data=element, p_tstamp=timedelta(seconds=p_id))
+        instance.set_id(p_id=p_id)
+        return instance
+
+    figure = qt_demo.get_workflow()._figure
+    axes = figure.add_subplot(122)
+    settings = PlotSettings(
+        p_view='ND', p_axes=axes, p_view_autoselect=False, p_plot_horizon=2, p_data_horizon=3,
+    )
+    task_type = {
+        'minmax': NormalizerMinMax, 'z-transform': NormalizerZTransform,
+        'moving-average': MovingAverage,
+    }[p_task]
+    task = task_type(p_visualize=True, p_logging=Log.C_LOG_NOTHING)
+    task.init_plot(p_figure=figure, p_plot_settings=settings)
+    try:
+        # 2. Trim an extreme value and check native line coordinates and drawable limits.
+        first = observation(0, -50, 80)
+        second = observation(1, 2, 20)
+        third = observation(2, 3, 30)
+        fourth = observation(3, 4, 40)
+        task.update_plot(p_instances={item.id: ('+', item) for item in (first, second, third, fourth)})
+        x_line, y_line = axes.lines
+        assert task._plot_inst_ids == [1, 2, 3]
+        assert list(x_line.get_xdata()) == [1, 2, 3]
+        assert list(x_line.get_ydata()) == [2, 3, 4]
+        assert list(y_line.get_ydata()) == [20, 30, 40]
+        assert axes.get_xlim() == (2, 3)
+        assert axes.get_ylim() == (2, 40)
+
+        # 3. Renormalize both retained features using their original feature-space indices.
+        dimensions = []
+
+        def renormalize(p_data, p_dim):
+            dimensions.append(p_dim)
+            p_data[:] = [value + 10 * (p_dim + 1) for value in p_data]
+
+        if p_task == 'moving-average':
+            task._update_plot_data_nd(p_normalizer=SimpleNamespace(renormalize=renormalize))
+        else:
+            monkeypatch.setattr(task, 'renormalize', renormalize)
+            task._update_plot_data_nd()
+        task.update_plot(p_instances={second.id: ('-', second)})
+        assert dimensions == [0, 2]
+        assert list(axes.lines) == [x_line, y_line]
+        assert np.array_equal(x_line.get_xdata(), [2, 3])
+        assert np.array_equal(x_line.get_ydata(), [13, 14])
+        assert np.array_equal(y_line.get_ydata(), [60, 70])
+        assert axes.get_ylim() == (13, 70)
+    finally:
+        task.remove_plot(p_refresh=False)
+
+    report_summary('ND history and renormalization', '3 retained samples, 2 numeric features',
+                   'Native lines, exact limits, source column indices and retention verified')
+
+
+# --------------------------------------------------------------------------------------------------
+def test_preconfigure_stream_modes_before_data(qt_demo, report_summary):
+    """
+    Persist inactive view settings and apply them after first-data view selection.
+    """
+
+    from matplotlib.backends.qt_compat import QtWidgets
+    from mlpro.bf.streams import StreamTask
+    from mlpro.bf.various import Log
+
+    task = StreamTask(p_name='Mode settings', p_visualize=True, p_logging=Log.C_LOG_NOTHING)
+    settings = PlotSettings(p_view='2D')
+    task.init_plot(p_plot_settings=settings)
+    try:
+        figure = task._figure
+        session = figure._mlpro_qt_session
+        task._plot_backend._show_settings(p_plot=task)
+        dialog = figure.canvas._mlpro_settings_dialog
+        assert dialog.findChild(QtWidgets.QLineEdit, 'plot_horizon') is not None
+        projection = dialog.findChild(QtWidgets.QComboBox, 'view_3d_projection')
+        assert projection is not None
+        frames = session.frames
+        projection.setCurrentIndex(projection.findData('ortho'))
+        task._edit_plot_option(p_name='view_3d_depthshade', p_value=True)
+        task._edit_plot_option(p_name='plot_horizon', p_value=17)
+        assert session.frames == frames and settings.axes.name != '3d'
+
+        item = next(qt_demo._iterator)
+        task.update_plot(p_instances={item.id: ('+', item)})
+        assert settings.view == '3D' and settings.axes.name == '3d'
+        assert task._plot_3d_plot.get_depthshade()
+        assert settings.axes._focal_length == float('inf')
+        assert session.updates == 1
+        config, key = settings._plot_config
+        saved = PlotSettings(p_view='ND')
+        saved._restore_options(p_config=config, p_key=key)
+        assert saved.plot_horizon == 17 and saved.view_3d_projection == 'ortho'
+    finally:
+        task.remove_plot(p_refresh=False)
+
+    report_summary('Mode settings before data', '2D to automatic 3D selection',
+                   'Stored 3D settings activated and inactive ND setting persisted')
+
+
+# --------------------------------------------------------------------------------------------------
+def test_shared_and_delegated_update_metrics(qt_demo, monkeypatch, report_summary):
+    """
+    Count every admitted update on shared and independent figures.
+    """
+
+    from mlpro.bf.various import Log
+    from mlpro.oa.streams.tasks.statistics.moving_average import MovingAverage
+
+    workflow = qt_demo.get_workflow()
+    figure = workflow._figure
+    session = figure._mlpro_qt_session
+    history = workflow.get_tasks()[0]
+    history_session = history._figure._mlpro_qt_session
+    average = MovingAverage(p_visualize=True, p_logging=Log.C_LOG_NOTHING)
+    average.init_plot(p_figure=figure, p_plot_settings=workflow.get_plot_settings())
+    try:
+        # 1. Delegate through the real crosshair wrapper without requiring computed coordinates.
+        methods = average.crosshair._plot_methods
+        initialize, _, remove = methods['3D']
+        monkeypatch.setitem(methods, '3D', (initialize, lambda **p_kwargs: False, remove))
+        item = next(qt_demo._iterator)
+        packet = {item.id: ('+', item)}
+        start = session.updates
+        average.update_plot(p_instances=packet)
+        assert session.updates == start + 2
+        workflow.update_plot(p_instances=packet)
+        history.update_plot(p_instances=packet)
+        assert session.updates == start + 3 and history_session.updates == 1
+
+        # 2. Intercept an exhaustion packet before update dispatch.
+        eos = InstanceEOS()
+        average.update_plot(p_instances={eos.id: ('+', eos)})
+        assert session.updates == start + 3
+    finally:
+        average.remove_plot(p_refresh=False)
+
+    workflow.update_plot(p_instances=packet)
+    assert session.updates == start + 4
+
+    report_summary('Shared update accounting', 'Workflow, crosshair delegate and separate history',
+                   'Verified one count per admitted call and no count for end of stream')
+
+
+# --------------------------------------------------------------------------------------------------
+def test_preconfigured_history_applies_after_nd_selection(qt_demo, report_summary):
+    """
+    Apply the preselected history horizon when the first packet selects ND.
+    """
+
+    from mlpro.bf.math import Element, ESpace
+    from mlpro.bf.streams import Feature, Instance, StreamTask
+    from mlpro.bf.various import Log
+
+    task = StreamTask(p_name='ND settings', p_visualize=True, p_logging=Log.C_LOG_NOTHING)
+    settings = PlotSettings(p_view='2D')
+    task.init_plot(p_plot_settings=settings)
+    try:
+        task._edit_plot_option(p_name='plot_horizon', p_value=2)
+        task._edit_plot_option(p_name='marker_shape', p_value='o')
+        space = ESpace()
+        for index in range(4):
+            space.add_dim(Feature(p_name_short=f'x{index}', p_logging=Log.C_LOG_NOTHING))
+        for index in range(4):
+            data = Element(p_set=space)
+            data.set_values(p_values=[index, index + 1, index + 2, index + 3])
+            observation = Instance(p_feature_data=data, p_tstamp=index)
+            observation.set_id(p_id=index)
+            task.update_plot(p_instances={index: ('+', observation)})
+        assert settings.view == 'ND'
+        assert settings.axes.get_xlim() == (2, 3)
+        assert len(settings.axes.lines) == 4 and not settings.axes.collections
+        assert settings.marker_shape == 'o'
+    finally:
+        task.remove_plot(p_refresh=False)
+
+    report_summary('Preconfigured ND horizon', 'Automatic 2D-to-ND transition',
+                   'Saved horizon applied and point style kept inactive')
+
+
+# --------------------------------------------------------------------------------------------------
+def test_stream_status_tooltips(qt_demo, report_summary):
+    """
+    Display native hover tooltips for all five stream metrics.
+    """
+
+    from matplotlib.backends.qt_compat import QtCore, QtGui, QtWidgets
+    from PySide6.QtTest import QTest
+
+    workflow = qt_demo.get_workflow()
+    session = workflow._figure._mlpro_qt_session
+    metrics = (session._instance_widgets[0], *session.labels)
+    assert [label.text().split(':')[0] for label in metrics] == [
+        'Instances', 'Updates', 'Frames', 'FPS', 'Refresh Ratio',
+    ]
+    window = session.window
+    window.activateWindow()
+    QtWidgets.QApplication.processEvents()
+    for label in metrics:
+        QtWidgets.QToolTip.hideText()
+        QtGui.QCursor.setPos(window.mapToGlobal(QtCore.QPoint(1, 1)))
+        QTest.qWait(20)
+        QTest.mouseMove(label, label.rect().center())
+        for _ in range(30):
+            if QtWidgets.QToolTip.isVisible() and QtWidgets.QToolTip.text() == label.toolTip():
+                break
+            QTest.qWait(50)
+        else:
+            pytest.fail(f'No native tooltip for {label.text()}')
+    QtWidgets.QToolTip.hideText()
+    report_summary('Stream status tooltips', 'Five native Qt labels',
+                   'All metric tooltips appeared on hover')
