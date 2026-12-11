@@ -362,8 +362,7 @@ def test_control_guard_precedes_data_plot(p_master, monkeypatch, report_summary)
     """
 
     # 1. Observe the actual data plot method without creating a native window.
-    from mlpro.bf.mt import Task
-    from mlpro.bf.plot import PlotSettings
+    from mlpro.bf.plot import Plottable, PlotSettings
     from mlpro.bf.streams import StreamShared
 
     obj = make_workflow() if p_master else StreamTask(p_logging=Log.C_LOG_NOTHING)
@@ -375,7 +374,7 @@ def test_control_guard_precedes_data_plot(p_master, monkeypatch, report_summary)
     obj._so = StreamShared(p_range=Range.C_RANGE_NONE)
     calls = []
     monkeypatch.setattr(
-        Task,
+        Plottable,
         'update_plot',
         lambda self, **p_kwargs: calls.append(('plot', p_kwargs['p_instances'])),
     )
@@ -444,7 +443,7 @@ def test_specialized_plots_skip_control(p_kind, monkeypatch, report_summary):
         task.crosshair = Decoration()
         task._plot_settings = type('Settings', (), {'view': '2D'})()
         monkeypatch.setattr(
-            OAStreamTask, 'update_plot', lambda self, **p_kwargs: calls.append(p_kwargs)
+            OAStreamTask, '_update_data_plot', lambda self, **p_kwargs: calls.append(p_kwargs)
         )
 
     # 2. Exercise an initialized figure's pending redraw before specialized decoration.
@@ -455,6 +454,7 @@ def test_specialized_plots_skip_control(p_kind, monkeypatch, report_summary):
     task._bound_plot = (bound_settings, None)
     task._figure = SimpleNamespace(
         _mlpro_plots={task: task._bound_plot},
+        _mlpro_bound_settings=(bound_settings,),
         _mlpro_axes={},
         _mlpro_last_draw=12.0,
         _mlpro_event_services=0,
