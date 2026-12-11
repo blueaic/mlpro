@@ -1003,7 +1003,7 @@ def test_recording_at_workflow_boundaries(qt_demo, monkeypatch, tmp_path, report
     samples = [next(qt_demo._iterator) for _ in range(3)]
     workflow.run(p_instances={item.id: ('+', item) for item in samples})
     assert master_session.instances == history_session.instances == 3
-    assert master_session._instance_widgets[0].text() == 'Instances: 0'
+    assert master_session._instance_widgets[0].text() == 'Instances: 3'
     assert history_session._instance_widgets[0].text() == 'Instances: 3'
     assert workflow._step_remaining == 0
     assert not master_session._refresh_active and not history_session._refresh_active
