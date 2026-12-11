@@ -870,8 +870,8 @@ def test_recording_options_and_refresh_accounting(qt_plot, monkeypatch, tmp_path
     settings = qt_plot.get_plot_settings()
     clock = [100.0]
     monkeypatch.setattr(qtagg, 'monotonic', lambda: clock[0])
-    session.set_refresh_active(p_active=False)
-    session.set_refresh_active(p_active=True)
+    session._refresh_time = None
+    session._refresh_intervals.clear()
     assert (settings.video_format, settings.aspect_ratio, settings.video_height,
             settings.video_fps, settings.video_crf) == ('MP4', 'Individual', 0, 25, 18)
     assert settings.show_statusbar
