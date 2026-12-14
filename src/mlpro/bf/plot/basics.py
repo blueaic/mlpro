@@ -91,6 +91,7 @@
 # -- 2026-12-10  3.10.0    DA       Persist fixed framing and count logical Qt plot updates
 # -- 2026-12-14  3.10.1    DA       Delegate native rendering and metrics to the backend
 # --                                - Generalize backend-independent documentation
+# --                                - Correct PlotSettings parameter documentation
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -180,13 +181,6 @@ class PlotSettings(KWArgs):
         Optional unique id of the subplot within the figure. Default = 1.
     p_view_autoselect : bool
         If True, the final view is automatically selected during runtime. Default = True.
-    p_kwargs : dict
-        Further optional named parameters.
-
-    Attributes
-    ----------
-    detail_level : int
-        Current plot detail level.
     p_max_fps : float, optional
         Automatic draws per figure per second, measured between draw starts. Zero disables the
         ceiling. Default is 25.
@@ -259,10 +253,21 @@ class PlotSettings(KWArgs):
     p_video_height, p_video_fps, p_video_crf : int, optional
         Recording height in pixels, nominal playback rate and MP4 compression quality.
         Height zero uses drawable pixels. Defaults are zero, 25 frames per second and CRF 18.
-    p_show_controls, p_start_paused, p_wait_at_end : bool, optional
-        Show eligible stream controls, start paused, and wait at exhaustion. All default to True.
+    p_show_controls : bool, optional
+        Show eligible stream controls. Default is True.
+    p_start_paused : bool, optional
+        Start an interactive stream workflow paused. Default is True.
+    p_wait_at_end : bool, optional
+        Wait at stream exhaustion. Default is True.
     p_step_size : int, optional
         Number of complete packets per Step request. Default is one.
+    **p_kwargs : dict
+        Further optional named parameters.
+
+    Attributes
+    ----------
+    detail_level : int
+        Current plot detail level.
     """
 
     C_VIEW_2D = '2D'
