@@ -15,10 +15,11 @@
 # --                                - Add figure recording, status metrics and documentation link
 # --                                - Use a dedicated toolbar, pixel heights and rolling refresh rate
 # -- 2026-12-10  0.7.0     DA       Unify the toolbar, expand mode settings and show five plot metrics
+# -- 2026-12-14  0.7.1     DA       Remove refresh ratio from the status bar
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 0.7.0 (2026-12-10)
+Ver. 0.7.1 (2026-12-14)
 
 This module provides an integration for Matplotlib backend 'qtagg'.
 
@@ -599,7 +600,7 @@ class PlotBackendqtagg(PlotBackend):
             'show_grids': 'Show grid lines without changing axis decorations.',
             'show_legend': 'Show the legend. Hidden legends retain their entries.',
             'force_fg': 'Keep the figure above other windows while monitoring the stream.',
-            'show_statusbar': 'Show instances, updates, frames, rolling FPS and refresh ratio.',
+            'show_statusbar': 'Show instances, updates, frames and rolling FPS.',
             'video_format': 'MP4 uses FFmpeg. GIF uses Pillow.',
             'aspect_ratio': 'Set canvas framing. Individual follows the window dimensions.',
             'video_enabled': 'Enable the Record button while keeping recording settings editable.',
@@ -1056,7 +1057,6 @@ class _QtFigureSession:
             'Admitted Plottable update calls, including delegated calls.',
             'Completed on-screen refreshes, including independent redraws.',
             'Rolling frames per second over up to 25 completed refresh intervals.',
-            'Frames divided by Updates, as a percentage. Independent redraws can exceed 100%.',
         )
         self.labels = tuple(QtWidgets.QLabel(self.statusbar) for _ in tooltips)
         for index, (label, tooltip) in enumerate(zip(self.labels, tooltips)):
@@ -1184,10 +1184,9 @@ class _QtFigureSession:
         if self._instance_widgets:
             self._instance_widgets[0].setText(f'Instances: {self.instances}')
         fps = self._refresh_fps
-        ratio = f'{100 * self.frames / self.updates:.1f}%' if self.updates else 'N/A'
         for label, text in zip(self.labels, (
             f'Updates: {self.updates}', f'Frames: {self.frames}',
-            f'FPS: {fps:.1f}', f'Refresh Ratio: {ratio}',
+            f'FPS: {fps:.1f}',
         )):
             label.setText(text)
 
