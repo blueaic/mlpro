@@ -12,10 +12,11 @@
 # -- 2025-01-03  0.5.0     DA       New class WindowGeometry
 # -- 2026-12-07  0.6.0     DA       Define optional backend capabilities for interactive plots
 # -- 2026-12-08  0.7.0     DA       Declare native editable-settings capability
+# -- 2026-12-14  0.8.0     DA       Add backend-neutral drawing and metric hooks
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 0.7.0 (2026-12-08)
+Ver. 0.8.0 (2026-12-14)
 
 This module provides the template class PlotBackend for special support of common Matplotlib
 backends.
@@ -67,6 +68,90 @@ class WindowGeometry(TypedDict, total=True):
 class PlotBackend:
     C_NAME = '????'
     C_EDITABLE_SETTINGS = False
+
+
+# --------------------------------------------------------------------------------------------------
+    def draw_figure(self, p_figure: Figure, p_idle: bool = False) -> None:
+        """
+        Render the figure immediately or schedule a native idle draw.
+        """
+
+        if p_idle:
+            p_figure.canvas.draw_idle()
+        else:
+            p_figure.canvas.draw()
+
+
+# --------------------------------------------------------------------------------------------------
+    def count_update(self, p_figure: Figure) -> None:
+        """
+        Account for one admitted plot update.
+        """
+
+        pass
+
+
+# --------------------------------------------------------------------------------------------------
+    def tracks_instances(self, p_figure: Figure) -> bool:
+        """
+        Return whether instance metrics are available for the figure.
+        """
+
+        return False
+
+
+# --------------------------------------------------------------------------------------------------
+    def count_instances(self, p_figure: Figure, p_count: int) -> None:
+        """
+        Account for the given number of input instances.
+        """
+
+        pass
+
+
+# --------------------------------------------------------------------------------------------------
+    def set_instance_metric(self, p_figure: Figure, p_enabled: bool) -> None:
+        """
+        Enable or disable the instance metric for the figure.
+        """
+
+        pass
+
+
+# --------------------------------------------------------------------------------------------------
+    def apply_figure_settings(self, p_figure: Figure, p_resize: bool = False) -> bool:
+        """
+        Apply native figure settings and report whether they were handled.
+        """
+
+        return False
+
+
+# --------------------------------------------------------------------------------------------------
+    def is_recording(self, p_figure: Figure) -> bool:
+        """
+        Return whether a recording is active for the figure.
+        """
+
+        return False
+
+
+# --------------------------------------------------------------------------------------------------
+    def stop_recording(self, p_figure: Figure, p_flush: bool = False) -> None:
+        """
+        Finish a figure recording, optionally flushing pending plot changes.
+        """
+
+        pass
+
+
+# --------------------------------------------------------------------------------------------------
+    def set_refresh_active(self, p_figure: Figure, p_active: bool) -> None:
+        """
+        Notify the backend of the active refresh state.
+        """
+
+        pass
 
 
 # --------------------------------------------------------------------------------------------------

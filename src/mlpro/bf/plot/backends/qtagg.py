@@ -16,6 +16,7 @@
 # --                                - Use a dedicated toolbar, pixel heights and rolling refresh rate
 # -- 2026-12-10  0.7.0     DA       Unify the toolbar, expand mode settings and show five plot metrics
 # -- 2026-12-14  0.7.1     DA       Remove refresh ratio from the status bar
+# --                                - Encapsulate native figure sessions
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -126,6 +127,120 @@ class PlotBackendqtagg(PlotBackend):
 
     C_NAME = 'qtagg'
     C_EDITABLE_SETTINGS = True
+
+
+# --------------------------------------------------------------------------------------------------
+    @staticmethod
+    def _get_session(p_figure: Figure):
+        """
+        Return the private session associated with the native Qt window.
+        """
+
+        if p_figure is None:
+            return None
+        window = getattr(p_figure.canvas.manager, 'window', None)
+        return getattr(window, '_mlpro_qt_session', None)
+
+
+# --------------------------------------------------------------------------------------------------
+    def draw_figure(self, p_figure: Figure, p_idle: bool = False) -> None:
+        """
+        Render the figure immediately or schedule a native idle draw.
+        """
+
+        session = self._get_session(p_figure=p_figure)
+        super().draw_figure(p_figure=p_figure, p_idle=p_idle and session is None)
+        if session is not None:
+            session.complete_refresh()
+
+
+# --------------------------------------------------------------------------------------------------
+    def count_update(self, p_figure: Figure) -> None:
+        """
+        Account for one admitted plot update.
+        """
+
+        session = self._get_session(p_figure=p_figure)
+        if session is not None:
+            session.updates += 1
+
+
+# --------------------------------------------------------------------------------------------------
+    def tracks_instances(self, p_figure: Figure) -> bool:
+        """
+        Return whether instance metrics are available for the figure.
+        """
+
+        return self._get_session(p_figure=p_figure) is not None
+
+
+# --------------------------------------------------------------------------------------------------
+    def count_instances(self, p_figure: Figure, p_count: int) -> None:
+        """
+        Account for the given number of input instances.
+        """
+
+        session = self._get_session(p_figure=p_figure)
+        if session is not None:
+            session.instances += p_count
+
+
+# --------------------------------------------------------------------------------------------------
+    def set_instance_metric(self, p_figure: Figure, p_enabled: bool) -> None:
+        """
+        Enable or disable the instance metric for the figure.
+        """
+
+        session = self._get_session(p_figure=p_figure)
+        if session is not None:
+            session.set_instance_metric(p_enabled=p_enabled)
+
+
+# --------------------------------------------------------------------------------------------------
+    def apply_figure_settings(self, p_figure: Figure, p_resize: bool = False) -> bool:
+        """
+        Apply native figure settings and report whether they were handled.
+        """
+
+        session = self._get_session(p_figure=p_figure)
+        if session is None:
+            return False
+        session.apply_settings(p_resize=p_resize)
+        return True
+
+
+# --------------------------------------------------------------------------------------------------
+    def is_recording(self, p_figure: Figure) -> bool:
+        """
+        Return whether a recording is active for the figure.
+        """
+
+        session = self._get_session(p_figure=p_figure)
+        return session is not None and session.writer is not None
+
+
+# --------------------------------------------------------------------------------------------------
+    def stop_recording(self, p_figure: Figure, p_flush: bool = False) -> None:
+        """
+        Finish a figure recording, optionally flushing pending plot changes.
+        """
+
+        session = self._get_session(p_figure=p_figure)
+        if session is not None:
+            if p_flush and session.writer is not None:
+                p_figure._mlpro_host._draw_pending_plot(p_service_events=False)
+            session.stop()
+
+
+# --------------------------------------------------------------------------------------------------
+    def set_refresh_active(self, p_figure: Figure, p_active: bool) -> None:
+        """
+        Notify the backend of the active refresh state.
+        """
+
+        session = self._get_session(p_figure=p_figure)
+        if session is not None:
+            session.set_refresh_active(p_active=p_active)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -276,7 +391,7 @@ class PlotBackendqtagg(PlotBackend):
         if not isinstance(window, QtWidgets.QMainWindow):
             return
         session = _QtFigureSession(p_figure=p_figure)
-        p_figure._mlpro_qt_session = session
+        window._mlpro_qt_session = session
         toolbar = QtWidgets.QToolBar('MLPro', window)
         toolbar.setObjectName('mlpro-toolbar')
         toolbar.setMovable(False)
@@ -383,10 +498,10 @@ class PlotBackendqtagg(PlotBackend):
 
         # 1. Release native controls owned by this plot session.
         canvas = p_figure.canvas
-        session = getattr(p_figure, '_mlpro_qt_session', None)
+        session = self._get_session(p_figure=p_figure)
         if session is not None:
             session.close()
-            del p_figure._mlpro_qt_session
+            del session.window._mlpro_qt_session
         toolbar = getattr(canvas, '_mlpro_toolbar', None)
         if toolbar is not None:
             window = toolbar.window()
@@ -973,7 +1088,7 @@ class PlotBackendqtagg(PlotBackend):
         column.addStretch()
         p_scroll.setWidget(panel)
         if owns_figure:
-            figure._mlpro_qt_session.refresh_recording_form()
+            self._get_session(p_figure=figure).refresh_recording_form()
 
 
 # --------------------------------------------------------------------------------------------------
@@ -1180,7 +1295,7 @@ class _QtFigureSession:
         Show the figure's current metrics without affecting the plot canvas.
         """
 
-        # 1. Publish one snapshot per completed refresh, including while hidden.
+        # 1. Publish the current metric snapshot.
         if self._instance_widgets:
             self._instance_widgets[0].setText(f'Instances: {self.instances}')
         fps = self._refresh_fps

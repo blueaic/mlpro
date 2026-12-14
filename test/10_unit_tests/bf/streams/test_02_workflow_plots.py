@@ -966,8 +966,8 @@ def test_recording_at_workflow_boundaries(qt_demo, monkeypatch, tmp_path, report
     workflow.init_plot()
     workflow._edit_plot_option(p_name='wait_at_end', p_value=False)
     history = workflow.get_tasks()[0]
-    master_session = workflow._figure._mlpro_qt_session
-    history_session = history._figure._mlpro_qt_session
+    master_session = workflow._plot_backend._get_session(p_figure=workflow._figure)
+    history_session = history._plot_backend._get_session(p_figure=history._figure)
     assert embedded._figure is workflow._figure
     assert master_session is not history_session
     events = []
@@ -1134,7 +1134,7 @@ def test_preconfigure_stream_modes_before_data(qt_demo, report_summary):
     task.init_plot(p_plot_settings=settings)
     try:
         figure = task._figure
-        session = figure._mlpro_qt_session
+        session = task._plot_backend._get_session(p_figure=figure)
         task._plot_backend._show_settings(p_plot=task)
         dialog = figure.canvas._mlpro_settings_dialog
         assert dialog.findChild(QtWidgets.QLineEdit, 'plot_horizon') is not None
@@ -1174,9 +1174,9 @@ def test_shared_and_delegated_update_metrics(qt_demo, monkeypatch, report_summar
 
     workflow = qt_demo.get_workflow()
     figure = workflow._figure
-    session = figure._mlpro_qt_session
+    session = workflow._plot_backend._get_session(p_figure=figure)
     history = workflow.get_tasks()[0]
-    history_session = history._figure._mlpro_qt_session
+    history_session = history._plot_backend._get_session(p_figure=history._figure)
     average = MovingAverage(p_visualize=True, p_logging=Log.C_LOG_NOTHING)
     average.init_plot(p_figure=figure, p_plot_settings=workflow.get_plot_settings())
     try:
@@ -1246,17 +1246,17 @@ def test_preconfigured_history_applies_after_nd_selection(qt_demo, report_summar
 # --------------------------------------------------------------------------------------------------
 def test_stream_status_tooltips(qt_demo, report_summary):
     """
-    Display native hover tooltips for all five stream metrics.
+    Display native hover tooltips for all four stream metrics.
     """
 
     from matplotlib.backends.qt_compat import QtCore, QtGui, QtWidgets
     from PySide6.QtTest import QTest
 
     workflow = qt_demo.get_workflow()
-    session = workflow._figure._mlpro_qt_session
+    session = workflow._plot_backend._get_session(p_figure=workflow._figure)
     metrics = (session._instance_widgets[0], *session.labels)
     assert [label.text().split(':')[0] for label in metrics] == [
-        'Instances', 'Updates', 'Frames', 'FPS', 'Refresh Ratio',
+        'Instances', 'Updates', 'Frames', 'FPS',
     ]
     window = session.window
     window.activateWindow()
@@ -1273,5 +1273,5 @@ def test_stream_status_tooltips(qt_demo, report_summary):
         else:
             pytest.fail(f'No native tooltip for {label.text()}')
     QtWidgets.QToolTip.hideText()
-    report_summary('Stream status tooltips', 'Five native Qt labels',
+    report_summary('Stream status tooltips', 'Four native Qt labels',
                    'All metric tooltips appeared on hover')

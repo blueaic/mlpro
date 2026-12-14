@@ -111,6 +111,7 @@
 # --                                - Scope rolling FPS to active workflow playback and stepping
 # -- 2026-12-10  3.9.1     DA       Guard inactive marker setting edits
 # -- 2026-12-14  3.10.0    DA       Class Instance: new parent DataPoint
+# --                                - Delegate plot metrics and recording to the backend
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -1381,9 +1382,8 @@ class StreamTask(Task):
                 if self._figure is None:
                     self.init_plot()
                 figure = self._figure
-                session = getattr(figure, '_mlpro_qt_session', None)
-                if session is not None and figure._mlpro_host is self:
-                    session.instances += count
+                if figure is not None and figure._mlpro_host is self:
+                    self._plot_backend.count_instances(p_figure=figure, p_count=count)
 
         # 2. Publish the result through the existing shared-object route.
         shared = self.get_so()
@@ -1636,9 +1636,9 @@ class StreamTask(Task):
             if isinstance(first[1], InstanceEOS):
                 self._draw_pending_plot()
                 figure = getattr(self, '_figure', None)
-                session = getattr(figure, '_mlpro_qt_session', None)
-                if session is not None and figure._mlpro_host is self and self.get_so() is None:
-                    session.stop()
+                if (figure is not None and getattr(figure, '_mlpro_host', None) is self
+                    and self.get_so() is None):
+                    self._plot_backend.stop_recording(p_figure=figure)
             return None
 
         return p_instances, first
@@ -2497,9 +2497,9 @@ class StreamWorkflow(StreamTask, Workflow):
 
         # 2. Capture the ordinary input count before dispatch can mutate the packet.
         figure = getattr(self, '_figure', None)
-        session = getattr(figure, '_mlpro_qt_session', None) if visual_sync else None
         count = 0
-        if session is not None and figure._mlpro_host is self and not control:
+        if (visual_sync and self._plot_backend.tracks_instances(p_figure=figure)
+            and figure._mlpro_host is self and not control):
             packet = p_instances
             if packet is None:
                 try:
@@ -2523,7 +2523,7 @@ class StreamWorkflow(StreamTask, Workflow):
         self._dispatch_active = visual_sync
         try:
             if count:
-                session.instances += count
+                self._plot_backend.count_instances(p_figure=figure, p_count=count)
             Workflow.run(self, p_range=p_range, p_wait=p_wait)
 
             # 4. Event-driven helpers receive no packets through the workflow graph.
@@ -2569,10 +2569,8 @@ class StreamWorkflow(StreamTask, Workflow):
             self, *self.get_tasks(), *self._helpers
         )}
         for figure in figures:
-            session = getattr(figure, '_mlpro_qt_session', None)
-            if session is not None and session.writer is not None:
-                figure._mlpro_host._draw_pending_plot(p_service_events=False)
-                session.stop()
+            if figure is not None:
+                self._plot_backend.stop_recording(p_figure=figure, p_flush=True)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -2687,9 +2685,10 @@ class StreamWorkflow(StreamTask, Workflow):
             self, *self.get_tasks(), *self._helpers
         )}
         for figure in figures:
-            session = getattr(figure, '_mlpro_qt_session', None)
-            if session is not None:
-                session.set_refresh_active(p_active=self._controls.running)
+            if figure is not None:
+                self._plot_backend.set_refresh_active(
+                    p_figure=figure, p_active=self._controls.running
+                )
 
 
 # --------------------------------------------------------------------------------------------------

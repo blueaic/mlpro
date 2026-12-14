@@ -779,7 +779,7 @@ def test_qt_hover_displays_native_tooltips(qt_plot, monkeypatch, tmp_path, repor
             f'tooltip text {QtWidgets.QToolTip.text()!r}'
         )
 
-    for metric in qt_plot._figure._mlpro_qt_session.labels:
+    for metric in qt_plot._plot_backend._get_session(p_figure=qt_plot._figure).labels:
         hover(metric)
     hover(button)
     QtWidgets.QToolTip.hideText()
@@ -866,7 +866,7 @@ def test_recording_options_and_refresh_accounting(qt_plot, monkeypatch, tmp_path
 
     figure = qt_plot._figure
     canvas = figure.canvas
-    session = figure._mlpro_qt_session
+    session = qt_plot._plot_backend._get_session(p_figure=figure)
     settings = qt_plot.get_plot_settings()
     clock = [100.0]
     monkeypatch.setattr(qtagg, 'monotonic', lambda: clock[0])
@@ -998,7 +998,7 @@ def test_native_recording_output(
     if p_format == 'MP4' and (not FFMpegWriter.isAvailable() or which('ffprobe') is None):
         pytest.skip('MP4 smoke test requires FFmpeg and ffprobe')
     figure = qt_plot._figure
-    session = figure._mlpro_qt_session
+    session = qt_plot._plot_backend._get_session(p_figure=figure)
     output = tmp_path / f'recording.{p_format.lower()}'
     monkeypatch.setattr(
         QtWidgets.QFileDialog, 'getSaveFileName', lambda *_: (str(output), '')
@@ -1060,7 +1060,7 @@ def test_recording_cleanup(qt_plot, monkeypatch, tmp_path, report_summary, p_out
     from matplotlib.backends.qt_compat import QtWidgets
 
     figure = qt_plot._figure
-    session = figure._mlpro_qt_session
+    session = qt_plot._plot_backend._get_session(p_figure=figure)
     qt_plot._edit_plot_option(p_name='video_format', p_value='GIF')
     output = tmp_path / 'recording.gif'
     output.write_bytes(b'original')
@@ -1135,7 +1135,7 @@ def test_qt_statusbar_without_toolbar(qt_plot, report_summary):
         plot.init_plot(p_plot_settings=settings)
     try:
         canvas = plot._figure.canvas
-        session = plot._figure._mlpro_qt_session
+        session = plot._plot_backend._get_session(p_figure=plot._figure)
         assert canvas.toolbar is None
         assert session.statusbar.isVisible()
         assert session.frames == 1
@@ -1155,7 +1155,7 @@ def test_recording_output_geometry(qt_plot, report_summary):
     from matplotlib.backends.qt_compat import QtWidgets
 
     figure = qt_plot._figure
-    session = figure._mlpro_qt_session
+    session = qt_plot._plot_backend._get_session(p_figure=figure)
     settings = qt_plot.get_plot_settings()
     heights = (480, 720, 1080, 1440, 2160, 4320)
     qt_plot._plot_backend._show_settings(p_plot=qt_plot)
@@ -1231,7 +1231,7 @@ def test_rolling_refresh_window(qt_plot, monkeypatch, report_summary):
 
     from mlpro.bf.plot.backends import qtagg
 
-    session = qt_plot._figure._mlpro_qt_session
+    session = qt_plot._plot_backend._get_session(p_figure=qt_plot._figure)
     clock = [100.0]
     monkeypatch.setattr(qtagg, 'monotonic', lambda: clock[0])
     session.set_refresh_active(p_active=False)
@@ -1264,11 +1264,10 @@ def test_qt_update_metrics(qt_plot, report_summary):
     """
 
     figure = qt_plot._figure
-    session = figure._mlpro_qt_session
+    session = qt_plot._plot_backend._get_session(p_figure=figure)
     assert [label.text().split(':')[0] for label in session.labels] == [
-        'Updates', 'Frames', 'FPS', 'Refresh Ratio',
+        'Updates', 'Frames', 'FPS',
     ]
-    assert session.labels[3].text() == 'Refresh Ratio: N/A'
     frames = session.frames
     qt_plot.get_plot_settings().step_rate = 100
     qt_plot.update_plot()
@@ -1276,7 +1275,7 @@ def test_qt_update_metrics(qt_plot, report_summary):
     assert session.labels[0].text() == 'Updates: 0'
     qt_plot._edit_plot_option(p_name='dark_mode', p_value=False)
     assert session.frames == frames + 1 and session.updates == 1
-    assert session.labels[3].text() == f'Refresh Ratio: {100 * (frames + 1):.1f}%'
+    assert session.labels[0].text() == 'Updates: 1'
 
     qt_plot._edit_plot_option(p_name='show_statusbar', p_value=False)
     qt_plot.update_plot()
@@ -1286,4 +1285,4 @@ def test_qt_update_metrics(qt_plot, report_summary):
     qt_plot._draw_figure(p_figure=figure)
     assert session.labels[0].text() == 'Updates: 2'
     report_summary('Qt status metrics', 'Suppressed refresh, independent draw and hidden update',
-                   'Verified metric order, zero updates, ratios above 100%, and continuity')
+                   'Verified metric order, independent redraws and hidden counter continuity')

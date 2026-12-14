@@ -89,10 +89,11 @@
 # --                                - checks for active visualization removed from numerous methods
 # --                                - Persist canvas, plane, depth and marker settings
 # -- 2026-12-10  3.10.0    DA       Persist fixed framing and count logical Qt plot updates
+# -- 2026-12-14  3.10.1    DA       Delegate native rendering and metrics to the backend
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 3.10.0 (2026-12-10)
+Ver. 3.10.1 (2026-12-14)
 
 This module provides various classes related to data plotting.
 
@@ -1485,8 +1486,7 @@ class Plottable:
 
 
 # --------------------------------------------------------------------------------------------------
-    @staticmethod
-    def _draw_figure(p_figure: Figure) -> None:
+    def _draw_figure(self, p_figure: Figure) -> None:
         """
         Render a requested on-screen refresh and account for it once.
 
@@ -1496,11 +1496,7 @@ class Plottable:
             Figure to render on its existing canvas.
         """
 
-        # 1. Capture only after the native draw has completed.
-        p_figure.canvas.draw()
-        session = getattr(p_figure, '_mlpro_qt_session', None)
-        if session is not None:
-            session.complete_refresh()
+        self._plot_backend.draw_figure(p_figure=p_figure)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -1594,15 +1590,13 @@ class Plottable:
             host = next(iter(bindings), None)
         settings = bindings[host][0] if host is not None else None
         p_figure._mlpro_host = host
-        session = getattr(p_figure, '_mlpro_qt_session', None)
-        if session is not None:
-            session.set_instance_metric(p_enabled=getattr(host, '_has_plot_input_boundary', False))
+        self._plot_backend.set_instance_metric(
+            p_figure=p_figure, p_enabled=getattr(host, '_has_plot_input_boundary', False)
+        )
         if settings is not p_figure._mlpro_settings:
             p_figure._mlpro_settings = settings
             if settings is not None:
-                session = getattr(p_figure, '_mlpro_qt_session', None)
-                if session is not None:
-                    session.apply_settings(p_resize=False)
+                self._plot_backend.apply_figure_settings(p_figure=p_figure)
                 p_figure.set_facecolor('black' if settings.dark_mode else 'white')
                 if self._plot_backend.C_EDITABLE_SETTINGS:
                     self._plot_backend.set_foreground(
@@ -1880,10 +1874,9 @@ class Plottable:
         figures = {plot._figure for plot in settings._registered_obj}
         if p_name in settings._video_choices:
             for figure in figures:
-                session = getattr(figure, '_mlpro_qt_session', None)
-                if session is not None and figure._mlpro_settings is settings:
-                    if session.writer is not None:
-                        raise ParamError('Stop recording before changing video settings.')
+                if (figure._mlpro_settings is settings
+                    and self._plot_backend.is_recording(p_figure=figure)):
+                    raise ParamError('Stop recording before changing video settings.')
         previous_planes = settings.view_3d_image_planes
         previous_ratio = settings.aspect_ratio
         settings._set_option(p_name=p_name, p_value=p_value)
@@ -1916,11 +1909,11 @@ class Plottable:
                 continue
 
             if figure._mlpro_settings is settings:
-                session = getattr(figure, '_mlpro_qt_session', None)
-                if session is not None and (p_name in settings._video_choices
-                                            or p_name == 'show_statusbar'):
-                    session.apply_settings(p_resize=p_name == 'aspect_ratio')
-                    if p_name != 'aspect_ratio':
+                if p_name in settings._video_choices or p_name == 'show_statusbar':
+                    handled = self._plot_backend.apply_figure_settings(
+                        p_figure=figure, p_resize=p_name == 'aspect_ratio'
+                    )
+                    if handled and p_name != 'aspect_ratio':
                         continue
                 if p_name == 'dark_mode':
                     figure.set_facecolor('black' if settings.dark_mode else 'white')
@@ -1946,10 +1939,7 @@ class Plottable:
                     plot._on_plot_option_changed(p_name=p_name)
 
             if p_name != 'force_fg':
-                if getattr(figure, '_mlpro_qt_session', None) is None:
-                    figure.canvas.draw_idle()
-                else:
-                    self._draw_figure(p_figure=figure)
+                self._plot_backend.draw_figure(p_figure=figure, p_idle=True)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -2068,9 +2058,7 @@ class Plottable:
 
 
         # 3. Count an admitted update before deciding whether it warrants a refresh.
-        session = getattr(self._figure, '_mlpro_qt_session', None)
-        if session is not None:
-            session.updates += 1
+        self._plot_backend.count_update(p_figure=self._figure)
 
         # 4. Call the update method for the active view.
         result = self._plot_methods[settings.view][1](p_settings=settings, **p_kwargs)
