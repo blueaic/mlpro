@@ -7,6 +7,7 @@
 # -- yyyy-mm-dd  Ver.      Auth.    Description
 # -- 2026-12-14  1.0.0     DA       Creation of DataPoint and DataSet
 # --                                - Support indexed access to data points
+# --                                - Make DataPoint a regular base class
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -30,22 +31,25 @@ __all__ = ['DataPoint', 'DataSet']
 
 # --------------------------------------------------------------------------------------------------
 # --------------------------------------------------------------------------------------------------
-@dataclass
 class DataPoint:
     """
     Represent a point in the feature space with an optional associated point in the label space.
 
     Parameters
     ----------
-    feature_values : Any
+    p_feature_values : Any
         Point in the feature space, represented by an arbitrary data object.
-    label_values : Any, optional
+    p_label_values : Any, optional
         Associated point in the label space, represented by an arbitrary data object.
         Defaults to None.
     """
 
-    feature_values: Any
-    label_values: Any = None
+# --------------------------------------------------------------------------------------------------
+    def __init__(self, p_feature_values: Any, p_label_values: Any = None) -> None:
+
+        # 1. Store the feature and optional label values.
+        self.feature_values = p_feature_values
+        self.label_values = p_label_values
 
 
 
@@ -94,13 +98,13 @@ class DataSet:
         # 1. Yield unlabeled data points.
         if self.label_values is None:
             for features in self.feature_values:
-                yield DataPoint(feature_values=features)
+                yield DataPoint(p_feature_values=features)
 
 
         else:
             # 2. Yield paired data points and detect mismatched cardinalities.
             for features, labels in zip(self.feature_values, self.label_values, strict=True):
-                yield DataPoint(feature_values=features, label_values=labels)
+                yield DataPoint(p_feature_values=features, p_label_values=labels)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -130,6 +134,6 @@ class DataSet:
 
         # 1. Retrieve the corresponding feature and optional label values.
         return DataPoint(
-            feature_values=self.feature_values[p_index],
-            label_values=None if self.label_values is None else self.label_values[p_index]
+            p_feature_values=self.feature_values[p_index],
+            p_label_values=None if self.label_values is None else self.label_values[p_index]
         )
