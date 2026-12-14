@@ -6,6 +6,7 @@
 # -- History :
 # -- yyyy-mm-dd  Ver.      Auth.    Description
 # -- 2026-12-14  1.0.0     DA       Creation of DataPoint and DataSet
+# --                                - Support indexed access to data points
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -70,6 +71,7 @@ class DataSet:
     Notes
     -----
     One-shot iterators are consumed during iteration and cannot be replayed automatically.
+    Indexed access requires indexable feature and label containers with matching indices.
     """
 
     feature_values: Iterable
@@ -102,3 +104,35 @@ class DataSet:
             # 2. Yield paired data points and detect mismatched cardinalities.
             for features, labels in zip(self.feature_values, self.label_values, strict=True):
                 yield DataPoint(feature_values=features, label_values=labels)
+
+
+# --------------------------------------------------------------------------------------------------
+    def __getitem__(self, p_index: int) -> DataPoint:
+        """
+        Retrieve an individual data point by index.
+
+        Parameters
+        ----------
+        p_index : int
+            Index of the data point in the underlying containers.
+
+        Returns
+        -------
+        DataPoint
+            Data point at the requested index, with optional label values.
+
+        Raises
+        ------
+        TypeError
+            If an underlying container does not support indexed access.
+        IndexError
+            If the index is outside the bounds of an underlying sequence.
+        KeyError
+            If an underlying mapping does not contain the requested index.
+        """
+
+        # 1. Retrieve the corresponding feature and optional label values.
+        return DataPoint(
+            feature_values=self.feature_values[p_index],
+            label_values=None if self.label_values is None else self.label_values[p_index]
+        )
