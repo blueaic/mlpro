@@ -1435,6 +1435,7 @@ class _QtFigureSession:
             except Exception as error:
                 self.stop(p_error=error)
 
+
         if self._refresh_active:
             completed = monotonic()
             if self._refresh_time is not None:
@@ -1443,7 +1444,10 @@ class _QtFigureSession:
                 if duration > 0:
                     self._refresh_fps = len(self._refresh_intervals) / duration
             self._refresh_time = completed
-        self.update_status()
+
+
+        if self.figure._mlpro_settings.show_statusbar:
+            self.update_status()
 
 
 # --------------------------------------------------------------------------------------------------
