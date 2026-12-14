@@ -17,6 +17,7 @@
 # -- 2026-12-10  0.7.0     DA       Unify the toolbar, expand mode settings and show five plot metrics
 # -- 2026-12-14  0.7.1     DA       Remove refresh ratio from the status bar
 # --                                - Encapsulate native figure sessions
+# --                                - Reset visualization metrics on demand
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -152,6 +153,24 @@ class PlotBackendqtagg(PlotBackend):
         super().draw_figure(p_figure=p_figure, p_idle=p_idle and session is None)
         if session is not None:
             session.complete_refresh()
+
+
+# --------------------------------------------------------------------------------------------------
+    def reset_metrics(self, p_figure: Figure, p_reset_instances: bool = True) -> None:
+        """
+        Reset the figure's visualization metrics.
+
+        Parameters
+        ----------
+        p_figure : Figure
+            Figure whose metrics are reset.
+        p_reset_instances : bool, optional
+            Whether to also reset the processed instance counter.
+        """
+
+        session = self._get_session(p_figure=p_figure)
+        if session is not None:
+            session.reset_metrics(p_reset_instances=p_reset_instances)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -1287,6 +1306,29 @@ class _QtFigureSession:
                 self.statusbar.removeWidget(widget)
                 widget.deleteLater()
             self._instance_widgets = ()
+
+
+# --------------------------------------------------------------------------------------------------
+    def reset_metrics(self, p_reset_instances: bool = True) -> None:
+        """
+        Reset the visualization counters and rolling frame rate.
+
+        Parameters
+        ----------
+        p_reset_instances : bool, optional
+            Whether to also reset the processed instance counter.
+        """
+
+        self.updates = 0
+        self.frames = 0
+        if p_reset_instances:
+            self.instances = 0
+        self._refresh_time = None
+        self._refresh_intervals.clear()
+        self._refresh_fps = 0.0
+
+        if self.figure._mlpro_settings.show_statusbar:
+            self.update_status()
 
 
 # --------------------------------------------------------------------------------------------------

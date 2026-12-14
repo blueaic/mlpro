@@ -112,6 +112,7 @@
 # -- 2026-12-10  3.9.1     DA       Guard inactive marker setting edits
 # -- 2026-12-14  3.10.0    DA       Class Instance: new parent DataPoint
 # --                                - Delegate plot metrics and recording to the backend
+# --                                - Reset metrics at scenario start and after view changes
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -1560,6 +1561,8 @@ class StreamTask(Task):
         for plot, _ in bindings:
             plot.init_plot(p_figure=figure, p_plot_settings=settings)
 
+        self._plot_backend.reset_metrics(p_figure=figure, p_reset_instances=False)
+
 
 # --------------------------------------------------------------------------------------------------
     def update_plot(self, p_instances: InstDict = None, **p_kwargs):
@@ -2973,7 +2976,18 @@ class StreamScenario(ScenarioBase):
                 self._workflow.run(p_instances={eos.id: (InstTypeNew, eos)}, p_wait=bool(tasks))
             return False, False, False, True
 
-        # 3. Forward the complete ordinary packet.
+        # 3. Exclude initialization draws from the new scenario's visualization metrics.
+        if self._cycle_id == 0 and self.get_visualization():
+            workflow = self._workflow
+            figures = {getattr(plot, '_figure', None) for plot in (
+                workflow, *workflow.get_tasks(), *workflow._helpers
+            )}
+            for figure in figures:
+                if figure is not None:
+                    workflow._plot_backend.reset_metrics(p_figure=figure)
+
+
+        # 4. Forward the complete ordinary packet.
         self._workflow.run(p_instances={instance.id: (InstTypeNew, instance)})
         return False, False, False, False
 

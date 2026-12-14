@@ -13,6 +13,7 @@
 # -- 2026-12-07  0.6.0     DA       Define optional backend capabilities for interactive plots
 # -- 2026-12-08  0.7.0     DA       Declare native editable-settings capability
 # -- 2026-12-14  0.8.0     DA       Add backend-neutral drawing and metric hooks
+# --                                - Add metric reset hook
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -80,6 +81,22 @@ class PlotBackend:
             p_figure.canvas.draw_idle()
         else:
             p_figure.canvas.draw()
+
+
+# --------------------------------------------------------------------------------------------------
+    def reset_metrics(self, p_figure: Figure, p_reset_instances: bool = True) -> None:
+        """
+        Reset the figure's visualization metrics.
+
+        Parameters
+        ----------
+        p_figure : Figure
+            Figure whose metrics are reset.
+        p_reset_instances : bool, optional
+            Whether to also reset the processed instance counter.
+        """
+
+        pass
 
 
 # --------------------------------------------------------------------------------------------------
