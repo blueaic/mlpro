@@ -90,6 +90,7 @@
 # --                                - Persist canvas, plane, depth and marker settings
 # -- 2026-12-10  3.10.0    DA       Persist fixed framing and count logical Qt plot updates
 # -- 2026-12-14  3.10.1    DA       Delegate native rendering and metrics to the backend
+# --                                - Generalize backend-independent documentation
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -248,7 +249,7 @@ class PlotSettings(KWArgs):
     p_marker_edge_color, p_marker_fill_color : color or None, optional
         Native edge and fill colors. None uses the semantic color.
     p_show_statusbar : bool, optional
-        Qt-Backend only: show instances, plot updates, refreshes, and rolling FPS. Default True.
+        Show instances, plot updates, refreshes, and rolling FPS if supported. Default True.
     p_aspect_ratio : str, optional
         Drawable canvas framing. Defaults to 'Individual'.
     p_video_enabled : bool, optional
@@ -966,7 +967,7 @@ class Plottable:
     """
     Provide synchronous 2D, 3D and multidimensional visualization.
 
-    The Qt figure host owns recording preferences and status metrics. A recording captures
+    The figure host owns recording preferences and status metrics. A recording captures
     completed plot refreshes of every binding on its figure through the native movie writer.
 
     Parameters
@@ -1460,7 +1461,7 @@ class Plottable:
         Parameters
         ----------
         p_service_events : bool, optional
-            Service Qt callbacks after rendering. Disable while closing the window.
+            Service native GUI events after rendering. Disable while closing the window.
         """
 
         # 1. A live figure can have pending updates from any of its bindings.

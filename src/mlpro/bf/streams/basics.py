@@ -1225,7 +1225,8 @@ class StreamTask(Task):
     Template class for stream-based tasks.
 
     Base 2D and 3D views use persistent scatter markers with optional retained-point fading.
-    A hosted Qt figure counts ordinary input entries once at its processing boundary.
+    If supported by the backend, a hosted figure counts ordinary input entries once
+    at its processing boundary.
 
     Parameters
     ----------
