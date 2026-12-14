@@ -1,12 +1,12 @@
-## -------------------------------------------------------------------------------------------------
-## -- Project : MLPro - The integrative middleware framework for standardized machine learning
-## -- Package : mlpro.bf.data
-## -- Module  : basics.py
-## -------------------------------------------------------------------------------------------------
-## -- History :
-## -- yyyy-mm-dd  Ver.      Auth.    Description
-## -- 2026-12-14  1.0.0     DA       Creation of DataPoint and DataSet
-## -------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
+# -- Project : MLPro - The integrative middleware framework for standardized machine learning
+# -- Package : mlpro.bf.data
+# -- Module  : basics.py
+# --------------------------------------------------------------------------------------------------
+# -- History :
+# -- yyyy-mm-dd  Ver.      Auth.    Description
+# -- 2026-12-14  1.0.0     DA       Creation of DataPoint and DataSet
+# --------------------------------------------------------------------------------------------------
 
 """
 Ver. 1.0.0 (2026-12-14)
@@ -14,22 +14,22 @@ Ver. 1.0.0 (2026-12-14)
 This module provides elementary data structures for machine learning.
 """
 
-
+# Python imports
 from dataclasses import dataclass
 from collections.abc import Iterable, Iterator
 from typing import Any
 
 
-
-# Export list for public API
-__all__ = [ 'DataPoint',
-            'DataSet' ]
+# Public API
+__all__ = ['DataPoint', 'DataSet']
 
 
 
 
-## -------------------------------------------------------------------------------------------------
-## -------------------------------------------------------------------------------------------------
+
+
+# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 @dataclass
 class DataPoint:
     """
@@ -37,14 +37,16 @@ class DataPoint:
     Both points may have arbitrary data representations.
     """
 
-    feature_values : Any
-    label_values   : Any = None
+    feature_values: Any
+    label_values: Any = None
 
 
 
 
-## -------------------------------------------------------------------------------------------------
-## -------------------------------------------------------------------------------------------------
+
+
+# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
 @dataclass
 class DataSet:
     """
@@ -55,11 +57,11 @@ class DataSet:
     One-shot iterators are consumed during iteration and cannot be replayed automatically.
     """
 
-    feature_values : Iterable
-    label_values   : Iterable | None = None
+    feature_values: Iterable
+    label_values: Iterable | None = None
 
 
-## -------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
     def __iter__(self) -> Iterator[DataPoint]:
         """
         Yield data points lazily without materializing the underlying data.
