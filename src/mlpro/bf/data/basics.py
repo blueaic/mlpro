@@ -49,7 +49,7 @@ class DataPoint:
 
         # 1. Store the feature and optional label values.
         self.feature_values = p_feature_values
-        self.label_values = p_label_values
+        self.label_values   = p_label_values
 
 
 

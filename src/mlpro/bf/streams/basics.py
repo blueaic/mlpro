@@ -110,10 +110,11 @@
 # --                                - Trim ND histories in place and avoid redundant limit scans
 # --                                - Scope rolling FPS to active workflow playback and stepping
 # -- 2026-12-10  3.9.1     DA       Guard inactive marker setting edits
+# -- 2026-12-14  3.10.0    DA       Class Instance: new parent DataPoint
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 3.9.1 (2026-12-10)
+Ver. 3.10.0 (2026-12-14)
 
 This module provides classes for standardized data stream processing.
 
@@ -132,9 +133,11 @@ from mlpro.bf.various import Id, TStampType, TStamp, KWArgs, ScientificObject, L
 from mlpro.bf.exceptions import Error, ImplementationError, ParamError
 from mlpro.bf.events import EventConfig, Event
 from mlpro.bf.ops import Mode, ScenarioBase
+from mlpro.bf.data import DataPoint
 from mlpro.bf.mt import Async, Range, Shared, Task, Workflow
 from mlpro.bf.plot import Figure, Plottable, PlotSettings
 from mlpro.bf.math import Dimension, Element, MSpace
+
 
 
 # Public API
@@ -163,8 +166,6 @@ __all__ = [
 
 
 
-
-
 # --------------------------------------------------------------------------------------------------
 # --------------------------------------------------------------------------------------------------
 class Feature(Dimension):
@@ -189,7 +190,7 @@ InstId = int
 
 # --------------------------------------------------------------------------------------------------
 # --------------------------------------------------------------------------------------------------
-class Instance(Id, TStamp, KWArgs):
+class Instance(DataPoint, Id, TStamp, KWArgs):
     """
     Instance class to store the current instance and the corresponding labels of the stream
 
@@ -265,12 +266,26 @@ class Instance(Id, TStamp, KWArgs):
         duplicate.id = self.id
         return duplicate
 
+
 # --------------------------------------------------------------------------------------------------
     id = property(fget=Id.get_id, fset=set_id)
+
+
+# --------------------------------------------------------------------------------------------------
     num_features = property(fget=lambda self: self._feature_data.get_related_set().get_num_dim())
+
+
+# --------------------------------------------------------------------------------------------------
     feature_values = property(
         fget=lambda self: self._feature_data.get_values(),
         fset=lambda self, p_values: self._feature_data.set_values(p_values),
+    )
+
+
+# --------------------------------------------------------------------------------------------------
+    label_values = property(
+        fget=lambda self: self._label_data.get_values(),
+        fset=lambda self, p_values: self._label_data.set_values(p_values),
     )
 
 
