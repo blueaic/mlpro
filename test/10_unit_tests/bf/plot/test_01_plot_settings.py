@@ -932,7 +932,7 @@ def test_recording_options_and_refresh_accounting(qt_plot, monkeypatch, tmp_path
     qt_plot._edit_plot_option(p_name='show_grids', p_value=False)
     assert operations == ['setup', 'grab', 'grab']
     assert session.frames == old_frames + 2
-    assert session.labels[2].text() == 'FPS: 0.5'
+    assert session.labels[3].text() == '0.5'
 
     qt_plot._edit_plot_option(p_name='show_statusbar', p_value=False)
     assert session.statusbar.isHidden()
@@ -1150,7 +1150,7 @@ def test_recording_output_geometry(qt_plot, report_summary):
     assert dialog.findChild(QtWidgets.QLabel, 'mlpro-recording-dimensions') is None
     statusbar = dialog.findChild(QtWidgets.QCheckBox, 'show_statusbar')
     assert 'rolling FPS' in statusbar.toolTip()
-    assert session.labels[2].text().startswith('FPS: ')
+    assert float(session.labels[3].text()) >= 0
 
     def labels():
         return [resolution.itemText(index) for index in range(resolution.count())]
@@ -1230,15 +1230,15 @@ def test_rolling_refresh_window(qt_plot, monkeypatch, report_summary):
     assert list(session._refresh_intervals) == list(range(3, 28))
     assert session._refresh_fps == pytest.approx(25 / sum(range(3, 28)))
     session.set_refresh_active(p_active=False)
-    frozen = session.labels[2].text()
+    frozen = session.labels[3].text()
     clock[0] += 1000
     session.complete_refresh()
-    assert session.labels[2].text() == frozen
+    assert session.labels[3].text() == frozen
     session.set_refresh_active(p_active=True)
     session.complete_refresh()
     clock[0] += 0.25
     session.complete_refresh()
-    assert session.labels[2].text() == 'FPS: 4.0'
+    assert session.labels[3].text() == '4.0'
     report_summary('Rolling FPS', '27 active intervals and a 1000-second pause',
                    'Verified window rollover, pause freeze and fresh resume baseline')
 
@@ -1251,24 +1251,47 @@ def test_qt_update_metrics(qt_plot, report_summary):
 
     figure = qt_plot._figure
     session = qt_plot._plot_backend._get_session(p_figure=figure)
-    assert [label.text().split(':')[0] for label in session.labels] == [
-        'Updates', 'Frames', 'FPS',
+    assert [label.parentWidget().layout().itemAt(0).widget().text().rstrip(':') for label in session.labels] == [
+        'Updates', 'Artists', 'Frames', 'FPS',
     ]
     frames = session.frames
     qt_plot.get_plot_settings().step_rate = 100
     qt_plot.update_plot()
     assert session.updates == 1 and session.frames == frames
-    assert session.labels[0].text() == 'Updates: 0'
+    assert session.labels[0].text() == '0'
     qt_plot._edit_plot_option(p_name='dark_mode', p_value=False)
     assert session.frames == frames + 1 and session.updates == 1
-    assert session.labels[0].text() == 'Updates: 1'
+    assert session.labels[0].text() == '1'
 
     qt_plot._edit_plot_option(p_name='show_statusbar', p_value=False)
     qt_plot.update_plot()
     assert session.updates == 2 and session.statusbar.isHidden()
     qt_plot._edit_plot_option(p_name='show_statusbar', p_value=True)
-    assert session.labels[0].text() == 'Updates: 1'
+    assert session.labels[0].text() == '1'
     qt_plot._draw_figure(p_figure=figure)
-    assert session.labels[0].text() == 'Updates: 2'
+    assert session.labels[0].text() == '2'
     report_summary('Qt status metrics', 'Suppressed refresh, independent draw and hidden update',
                    'Verified metric order, independent redraws and hidden counter continuity')
+
+
+# --------------------------------------------------------------------------------------------------
+def test_qt_artist_metrics(qt_plot):
+    """Count live data artists separately from decorations and keep metric widths stable."""
+
+    session = qt_plot._plot_backend._get_session(p_figure=qt_plot._figure)
+    axes = qt_plot.get_plot_settings().axes
+    session.update_status()
+    data, total = map(int, session.labels[1].text().split('/'))
+    widths = [label.parentWidget().width() for label in session.labels]
+    line, = axes.plot([0, 1], [0, 1], label='Test line')
+    legend = axes.legend()
+    session.update_status()
+    assert session.labels[1].text() == f'{data + 1}/{total + 2}'
+    line.remove()
+    legend.remove()
+    session.update_status()
+    assert session.labels[1].text() == f'{data}/{total}'
+    session.updates = 123456789
+    session.frames = 123456789
+    session.update_status()
+    assert [label.parentWidget().width() for label in session.labels] == widths
