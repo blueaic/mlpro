@@ -986,8 +986,8 @@ def test_recording_at_workflow_boundaries(qt_demo, monkeypatch, tmp_path, report
     samples = [next(qt_demo._iterator) for _ in range(3)]
     workflow.run(p_instances={item.id: ('+', item) for item in samples})
     assert master_session.instances == history_session.instances == 3
-    assert master_session._instance_widgets[0].text() == 'Instances: 3'
-    assert history_session._instance_widgets[0].text() == 'Instances: 3'
+    assert master_session._instance_widgets[0].text() == '3'
+    assert history_session._instance_widgets[0].text() == '3'
     assert workflow._step_remaining == 0
     assert not master_session._refresh_active and not history_session._refresh_active
     for session in (master_session, history_session):
@@ -1231,7 +1231,7 @@ def test_preconfigured_history_applies_after_nd_selection(qt_demo, report_summar
 # --------------------------------------------------------------------------------------------------
 def test_stream_status_tooltips(qt_demo, report_summary):
     """
-    Display native hover tooltips for all four stream metrics.
+    Display native hover tooltips for all five stream metrics.
     """
 
     from matplotlib.backends.qt_compat import QtCore, QtGui, QtWidgets
@@ -1239,8 +1239,8 @@ def test_stream_status_tooltips(qt_demo, report_summary):
     workflow = qt_demo.get_workflow()
     session = workflow._plot_backend._get_session(p_figure=workflow._figure)
     metrics = (session._instance_widgets[0], *session.labels)
-    assert [label.text().split(':')[0] for label in metrics] == [
-        'Instances', 'Updates', 'Frames', 'FPS',
+    assert [label.parentWidget().layout().itemAt(0).widget().text().rstrip(':') for label in metrics] == [
+        'Instances', 'Updates', 'Artists', 'Frames', 'FPS',
     ]
     window = session.window
     window.raise_()
@@ -1257,5 +1257,5 @@ def test_stream_status_tooltips(qt_demo, report_summary):
         assert QtWidgets.QToolTip.isVisible(), f'No native tooltip for {label.text()}'
         assert QtWidgets.QToolTip.text() == label.toolTip()
         QtWidgets.QToolTip.hideText()
-    report_summary('Stream status tooltips', 'Four native Qt labels',
+    report_summary('Stream status tooltips', 'Five native Qt labels',
                    'All metric tooltips appeared on native tooltip events')
