@@ -19,6 +19,7 @@
 # --                                - Encapsulate native figure sessions
 # --                                - Reset visualization metrics on demand
 # -- 2026-12-15  0.8.0     DA       Refine source formatting and logical code sections
+# --                                - Bind the Qt session directly to the figure
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -141,13 +142,10 @@ class PlotBackendqtagg(PlotBackend):
     @staticmethod
     def _get_session(p_figure: Figure):
         """
-        Return the private session associated with the native Qt window.
+        Return the private Qt session associated with the figure.
         """
 
-        if p_figure is None:
-            return None
-        window = getattr(p_figure.canvas.manager, 'window', None)
-        return getattr(window, '_mlpro_qt_session', None)
+        return getattr(p_figure, '_mlpro_qt_session', None)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -431,7 +429,7 @@ class PlotBackendqtagg(PlotBackend):
 
         # 2 Create the figure session and toolbar
         session = _QtFigureSession(p_figure=p_figure)
-        window._mlpro_qt_session = session
+        p_figure._mlpro_qt_session = session
         toolbar = QtWidgets.QToolBar('MLPro', window)
         toolbar.setObjectName('mlpro-toolbar')
         toolbar.setMovable(False)
@@ -548,7 +546,7 @@ class PlotBackendqtagg(PlotBackend):
         session = self._get_session(p_figure=p_figure)
         if session is not None:
             session.close()
-            del session.window._mlpro_qt_session
+            del p_figure._mlpro_qt_session
 
 
         # 2 Detach toolbar and canvas integration
