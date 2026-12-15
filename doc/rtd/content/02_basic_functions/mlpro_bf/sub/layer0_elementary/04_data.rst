@@ -14,7 +14,62 @@ The related data management classes can be accessed as follows:
 
     from mlpro.bf.data import * 
 
-In general, there are three main functionalities of data management in MLPro:
+Elementary data abstractions
+----------------------------
+
+MLPro provides technology-independent abstractions for individual data points and data sets,
+as well as a common interface for data export. They can be imported directly:
+
+.. code-block:: python
+
+    from mlpro.bf.data import DataPoint, DataSet, DataExporter
+
+**DataPoint** represents a point in the feature space and optionally an associated point in
+the label space. Both values can use arbitrary data representations. A data point does not
+require a stream instance ID or timestamp.
+
+**DataSet** holds an iterable of feature values and, optionally, an iterable of corresponding
+label values. Both iterables must have the same cardinality and order if labels are supplied.
+Iteration yields individual data points lazily without copying or materializing the entire
+data set. Indexed access is available when the underlying containers support it.
+
+.. code-block:: python
+
+    data = DataSet(
+        feature_values=[[1.0, 2.0], [3.0, 4.0]],
+        label_values=[0.0, 1.0]
+    )
+
+    for point in data:
+        print(point.feature_values, point.label_values)
+
+    first_point = data[0]
+
+One-shot iterators are consumed during iteration. Mismatched feature and label cardinalities
+raise a ValueError during iteration.
+
+Data export
+-----------
+
+**DataExporter** is an abstract base class for components that expose their stored data.
+Concrete subclasses implement both methods:
+
+- ``export_data(*p_args, **p_kwargs) -> DataSet`` returns data for programmatic processing.
+- ``export_file(p_target, *p_args, **p_kwargs) -> None`` exports data to an external
+  destination.
+
+The mandatory parameter ``p_target`` accepts a string path, an ``os.PathLike`` object,
+or a writable file-like object (``typing.IO``). Implementations must not close file-like
+objects supplied by the caller.
+
+Additional parameters, data selection, storage access, serialization and supported file
+formats are defined by the concrete implementations. MLPro does not prescribe a storage
+technology or implement specific file formats in this base class.
+
+Additional data management functionality
+----------------------------------------
+
+MLPro also provides the following data management functionality:
 
     1) **Data storing**
         The second possibility is to store a bunch of data in MLPro's **DataStoring** class with three different layers, as follows:
