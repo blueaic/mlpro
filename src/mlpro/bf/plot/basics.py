@@ -1402,39 +1402,41 @@ class Plottable:
 
         # 2 Check demand and the ceiling for this figure before changing its camera.
         if settings._plot_step_counter != 0 or not settings._refresh_required:
-            if self._plot_backend.on_gui_thread():
-                self._service_plot_events()
+            # if self._plot_backend.on_gui_thread():
+            #     self._service_plot_events()
             return
 
         figure = self._figure
         ceiling = figure._mlpro_settings.max_fps
         if ceiling and figure._mlpro_last_draw is not None:
             if monotonic() < figure._mlpro_last_draw + 1 / ceiling:
-                self._service_plot_events()
+                # self._service_plot_events()
                 return
 
 
         # 3 Advance each axes once and render in the established draw/flush order.
-        for axes, owner in figure._mlpro_axes.items():
-            axes_settings = owner.get_plot_settings()
-            if (
-                axes_settings.view_3d_depthshade is not None
-                or axes_settings.view_3d_depthshade_minalpha is not None
-            ):
-                owner._apply_depthshade(
-                    p_axes=axes, p_value=axes_settings.view_3d_depthshade,
-                    p_floor=axes_settings.view_3d_depthshade_minalpha,
-                )
+        # for axes, owner in figure._mlpro_axes.items():
+        #     axes_settings = owner.get_plot_settings()
+        #     if (
+        #         axes_settings.view_3d_depthshade is not None
+        #         or axes_settings.view_3d_depthshade_minalpha is not None
+        #     ):
+        #         owner._apply_depthshade(
+        #             p_axes=axes, p_value=axes_settings.view_3d_depthshade,
+        #             p_floor=axes_settings.view_3d_depthshade_minalpha,
+        #         )
 
-            if axes.name == '3d' and axes_settings.view_3d_auto_rotate:
-                azim = axes_settings.view_3d_auto_rotate_azim
-                elev = axes_settings.view_3d_auto_rotate_elev
-                roll = axes_settings.view_3d_auto_rotate_roll
-                if azim or elev or roll:
-                    axes.view_init(
-                        azim=axes.azim + azim, elev=axes.elev + elev, roll=axes.roll + roll
-                    )
+        #     if axes.name == '3d' and axes_settings.view_3d_auto_rotate:
+        #         azim = axes_settings.view_3d_auto_rotate_azim
+        #         elev = axes_settings.view_3d_auto_rotate_elev
+        #         roll = axes_settings.view_3d_auto_rotate_roll
+        #         if azim or elev or roll:
+        #             axes.view_init(
+        #                 azim=axes.azim + azim, elev=axes.elev + elev, roll=axes.roll + roll
+        #             )
 
+
+        # 4 Refresh
         self._refresh_plot()
         for bound_settings in figure._mlpro_bound_settings:
             bound_settings._refresh_required = False
