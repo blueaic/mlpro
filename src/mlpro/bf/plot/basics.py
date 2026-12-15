@@ -93,6 +93,7 @@
 # --                                - Generalize backend-independent documentation
 # --                                - Correct PlotSettings parameter documentation
 # -- 2026-12-15  3.11.0    DA       Simplify refresh using shared plot settings and axes
+# --                                - Pace requested refreshes instead of dropping frames
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -110,7 +111,7 @@ from math import isfinite
 from numbers import Integral, Real
 from operator import mod
 from pathlib import Path
-from time import monotonic
+from time import monotonic, sleep
 from functools import partial
 
 # MLPro imports
@@ -1401,21 +1402,21 @@ class Plottable:
         settings._plot_step_counter = mod(settings._plot_step_counter + 1, settings.step_rate)
 
 
-        # 2 Check demand and the ceiling for this figure before changing its camera.
+        # 2 Skip refreshes not requested by the step rate or pending plot changes
         if settings._plot_step_counter != 0 or not settings._refresh_required:
-            # if self._plot_backend.on_gui_thread():
-            #     self._service_plot_events()
             return
 
+
+        # 3 Pace requested refreshes without dropping frames
         figure = self._figure
         ceiling = settings.max_fps
         if ceiling and figure._mlpro_last_draw is not None:
-            if monotonic() < figure._mlpro_last_draw + 1 / ceiling:
-                # self._service_plot_events()
-                return
+            remaining = figure._mlpro_last_draw + 1 / ceiling - monotonic()
+            if remaining > 0:
+                sleep(remaining)
 
 
-        # 3 Apply depth shading and advance the camera
+        # 4 Apply depth shading and advance the camera
         axes = settings.axes
         if (
             settings.view_3d_depthshade is not None
@@ -1436,7 +1437,7 @@ class Plottable:
                 )
 
 
-        # 4 Refresh
+        # 5 Refresh
         self._refresh_plot()
         settings._refresh_required = False
 
