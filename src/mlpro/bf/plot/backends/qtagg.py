@@ -13,8 +13,8 @@
 # -- 2026-12-09  0.6.0     DA       Add toolbar access and grouped live plot settings
 # --                                - Add visual markers, contextual help and resolution feedback
 # --                                - Add figure recording, status metrics and documentation link
-# --                                - Use a dedicated toolbar, pixel heights and rolling refresh rate
-# -- 2026-12-10  0.7.0     DA       Unify the toolbar, expand mode settings and show five plot metrics
+# --                                - Use a dedicated toolbar, pixel heights and rolling FPS
+# -- 2026-12-10  0.7.0     DA       Unify toolbar, expand mode settings and show five plot metrics
 # -- 2026-12-14  0.7.1     DA       Remove refresh ratio from the status bar
 # --                                - Encapsulate native figure sessions
 # --                                - Reset visualization metrics on demand
@@ -74,10 +74,10 @@ def _marker_icon(p_marker: str, p_color) -> 'QtGui.QIcon':
     rect = native.get_extents()
     scale = 14 / (max(rect.width, rect.height) or 1)
     center_x = (rect.x0 + rect.x1) / 2
+    center_y = (rect.y0 + rect.y1) / 2
 
 
     # 2 Build the Qt path from native marker segments
-    center_y = (rect.y0 + rect.y1) / 2
     path = QtGui.QPainterPath()
     commands = {
         Path.MOVETO: path.moveTo, Path.LINETO: path.lineTo,
@@ -89,12 +89,12 @@ def _marker_icon(p_marker: str, p_color) -> 'QtGui.QIcon':
         else:
             points = [
                 QtCore.QPointF(10 + (x - center_x) * scale, 10 - (y - center_y) * scale)
-
-
-                # 3 Render the preview into a transparent icon
                 for x, y in zip(vertices[::2], vertices[1::2])
             ]
             commands[code](*points)
+
+
+    # 3 Render the preview into a transparent icon
     pixmap = QtGui.QPixmap(20, 20)
     pixmap.fill(QtCore.Qt.GlobalColor.transparent)
     painter = QtGui.QPainter(pixmap)
