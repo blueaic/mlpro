@@ -92,10 +92,11 @@
 # -- 2026-12-14  3.10.1    DA       Delegate native rendering and metrics to the backend
 # --                                - Generalize backend-independent documentation
 # --                                - Correct PlotSettings parameter documentation
+# -- 2026-12-15  3.11.0    DA       Simplify refresh using shared plot settings and axes
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 3.10.1 (2026-12-14)
+Ver. 3.11.0 (2026-12-15)
 
 This module provides various classes related to data plotting.
 
@@ -1407,39 +1408,37 @@ class Plottable:
             return
 
         figure = self._figure
-        ceiling = figure._mlpro_settings.max_fps
+        ceiling = settings.max_fps
         if ceiling and figure._mlpro_last_draw is not None:
             if monotonic() < figure._mlpro_last_draw + 1 / ceiling:
                 # self._service_plot_events()
                 return
 
 
-        # 3 Advance each axes once and render in the established draw/flush order.
-        for axes, owner in figure._mlpro_axes.items():
-            axes_settings = owner.get_plot_settings()
-            if (
-                axes_settings.view_3d_depthshade is not None
-                or axes_settings.view_3d_depthshade_minalpha is not None
-            ):
-                owner._apply_depthshade(
-                    p_axes=axes, p_value=axes_settings.view_3d_depthshade,
-                    p_floor=axes_settings.view_3d_depthshade_minalpha,
-                )
+        # 3 Apply depth shading and advance the camera
+        axes = settings.axes
+        if (
+            settings.view_3d_depthshade is not None
+            or settings.view_3d_depthshade_minalpha is not None
+        ):
+            self._apply_depthshade(
+                p_axes=axes, p_value=settings.view_3d_depthshade,
+                p_floor=settings.view_3d_depthshade_minalpha,
+            )
 
-            if axes.name == '3d' and axes_settings.view_3d_auto_rotate:
-                azim = axes_settings.view_3d_auto_rotate_azim
-                elev = axes_settings.view_3d_auto_rotate_elev
-                roll = axes_settings.view_3d_auto_rotate_roll
-                if azim or elev or roll:
-                    axes.view_init(
-                        azim=axes.azim + azim, elev=axes.elev + elev, roll=axes.roll + roll
-                    )
+        if axes.name == '3d' and settings.view_3d_auto_rotate:
+            azim = settings.view_3d_auto_rotate_azim
+            elev = settings.view_3d_auto_rotate_elev
+            roll = settings.view_3d_auto_rotate_roll
+            if azim or elev or roll:
+                axes.view_init(
+                    azim=axes.azim + azim, elev=axes.elev + elev, roll=axes.roll + roll
+                )
 
 
         # 4 Refresh
         self._refresh_plot()
-        for bound_settings in figure._mlpro_bound_settings:
-            bound_settings._refresh_required = False
+        settings._refresh_required = False
 
 
 # --------------------------------------------------------------------------------------------------
@@ -1450,11 +1449,11 @@ class Plottable:
         """
 
         # 1 Respect hidden legends, including those created directly by custom plot methods.
-        for axes, owner in self._figure._mlpro_axes.items():
-            if not owner.get_plot_settings().show_legend:
-                legend = axes.get_legend()
-                if legend is not None and legend.get_visible():
-                    legend.set_visible(False)
+        settings = self._plot_settings
+        if not settings.show_legend:
+            legend = settings.axes.get_legend()
+            if legend is not None and legend.get_visible():
+                legend.set_visible(False)
 
 
         # 2 Record the start of the automatic draw before rendering and servicing events.
