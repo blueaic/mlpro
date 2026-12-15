@@ -10,7 +10,9 @@ a separate feature-history window. Both are visible before the first packet is d
    ten complete packets.
 2. Right-click the master and open **Plot settings**. Select orthographic projection, turn off
    **Show axes** and leave **Show grids** enabled. Change the history window's visible history
-   independently.
+   independently. Under **Refresh pacing**, adjust the master plot's **Maximum FPS** and
+   **Draw step** to control demonstration speed, or reduce its **Visible history** to display
+   fewer 3D observations.
 3. Use the native **Play/Pause** action to run or hold the next packet. Drag within the 3D view
    to change the camera. Auto-rotation continues from that view on subsequent automatic redraws.
 4. Let the source finish, or select **End** to finish early. At natural exhaustion, windows

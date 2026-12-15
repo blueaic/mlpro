@@ -33,7 +33,8 @@ Synchronous updates
 An update changes the relevant Matplotlib artists during the processing call.
 ``p_step_rate`` and pending changes determine when a plot can request a draw. The figure
 host's ``p_max_fps`` then sets the minimum interval between automatic draw starts. The
-first eligible draw proceeds immediately. At the default 25 FPS, the interval is 40 ms.
+first eligible draw proceeds immediately. The limit accepts non-negative integers only.
+At the default 25 FPS, the interval is 40 ms.
 A draw that takes 60 ms already covers that interval. Set the limit to zero to disable it.
 When an eligible draw would start too early, plotting waits for the remaining interval instead
 of dropping the frame. Only the step rate and pending-change checks skip automatic draws.
@@ -41,7 +42,10 @@ An eligible interactive workflow also services its master canvas after a packet 
 received no event service during dispatch. A skipped draw preserves pending changes.
 Available data, drawing cost and the update step rate determine the observed frequency.
 Together, the step rate and FPS limit control demonstration speed and visual resolution.
-With visualization disabled, no plotting delay is introduced. An actual draw occurs before event service. While recording,
+For example, with one refresh request per processing cycle, a draw step of four and a limit
+of 25 FPS permit up to 100 cycles per second, subject to processing and rendering costs.
+With visualization disabled, no plotting delay is introduced. An actual draw occurs before
+event service. While recording,
 each completed refresh contributes one frame, including a final pending draw and a successful
 live settings redraw. Event servicing, suppressed refreshes and export renders add no frames.
 Playback speed comes from the recording settings. Recording can slow interactive updates because
@@ -182,17 +186,19 @@ For 3D plots, edit projection, focal length, box aspect, applicable depth shadin
 For 2D, 3D and ND stream plots, set **Visible history** to show the latest retained observations.
 A non-positive value shows all retained data. Changing the visible history does not discard
 buffered data or change 2D/3D axes limits; increasing it reveals older retained observations.
-Temporal fading in 2D and 3D is calculated over the visible observations. The master also offers step
-size and the final-wait preference before exhaustion.
+Temporal fading in 2D and 3D is calculated over the visible observations. The initial visible
+history is set with ``p_plot_horizon`` (default 500), and retained history with
+``p_data_horizon`` (default 1000). A non-positive data horizon disables the retention limit.
+The master also offers **Packets per step** for manual Step Forward actions and the final-wait
+preference before exhaustion.
 
 The **Show status bar** switch controls the native metrics below the canvas.
-**Instances** appears on stream figures and counts ordinary new entries successfully processed
-at the figure's input boundary. **Updates** counts every admitted ``Plottable.update_plot`` call,
+**Instances** appears on stream figures and counts ordinary new entries admitted at the
+figure's input boundary. **Updates** counts every admitted ``Plottable.update_plot`` call,
 including delegated calls, before refresh suppression. Comparing Updates with Instances shows
 plot-call activity for a given input volume. **Frames** counts completed on-screen refreshes.
-**Refresh Ratio** divides Frames by Updates and displays the percentage. It is unavailable
-before the first update and can exceed 100% after independent redraws. The displayed values
-are snapshots taken at completed refreshes. Credit earned after a refresh appears on the next one.
+The displayed values are snapshots taken at completed refreshes. Credit earned after a
+refresh appears on the next one.
 **FPS** is the number of measured intervals divided by their elapsed time over the most recent
 25 completed refresh intervals. The first completion establishes the baseline. Synchronous
 recording time contributes to the interval. Pause freezes the value, and resuming starts a new
@@ -245,9 +251,10 @@ For long or high-resolution recordings, MP4 avoids the GIF frame buffer.
    A 3D stream plot and its figure-level video settings.
 
 .. figure:: images/qt-plot-settings-dark.png
-   :alt: Dark Qt plot with the native MLPro toolbar and five status metrics.
+   :alt: Dark Qt plot illustrating the native MLPro toolbar and settings.
 
-   The same toolbar, editor and status bar in a dark Qt palette.
+   The same toolbar, editor and status bar in a dark Qt palette. The screenshots illustrate
+   an earlier editor layout; the current controls and metrics are described above.
 
 The geometry JSON at ``~/mlpro-plot-settings/<script>.json`` stores accepted Qt settings edits
 and toolbar step-size changes. A task or workflow's type and supplied name identify its record

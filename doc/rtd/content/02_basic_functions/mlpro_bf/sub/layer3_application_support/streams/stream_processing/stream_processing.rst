@@ -10,9 +10,10 @@ Processing one stream instance at a time becomes much more useful when processin
 Stream tasks and instance flow
 ------------------------------
 
-Visible 3D observation age follows append order after each packet's admission, removals and
-retention. One native scatter artist displays base 3D observations. The newest retained
-observation uses full marker opacity, and native depth shading is independent of age fading. See :ref:`DataPlotting`
+Visible 2D and 3D observation age follows the append order within the visible history after
+packet admission, removals and retention. One native scatter artist displays the visible
+observations. The newest visible observation uses full marker opacity when fading is enabled,
+and native 3D depth shading is independent of age fading. See :ref:`DataPlotting`
 for optional age fading and marker styles.
 
 A **StreamTask** is the basic DSP processing unit. It receives an ``InstDict`` whose entries combine an instance id, an instance type, and the corresponding Instance object:
@@ -58,7 +59,7 @@ without visualization. Do not mix controls with observations.
 Stream workflows
 ----------------
 
-Use the master or individual plot settings to configure eligible 3D observation fading.
+Use the master or individual plot settings to configure eligible 2D and 3D observation fading.
 The effect uses retained display data and leaves workflow packet execution synchronous.
 See :ref:`DataPlotting` for ownership and live controls.
 
@@ -106,7 +107,8 @@ The same GUI-thread commands are available through
 :meth:`~mlpro.bf.streams.basics.StreamWorkflow.end`. Use them from GUI callbacks once the controls
 are active. ``p_show_controls``, ``p_start_paused`` and ``p_wait_at_end`` default to true,
 and ``p_step_size`` defaults to one. Headless runs, asynchronous workflows and workflows with
-hidden or unavailable controls proceed without GUI waits.
+hidden or unavailable controls do not wait for interactive admission. Active visualization
+can still pace automatic draws through the generic ``Plottable`` FPS limit.
 
 Stream scenarios
 ----------------
@@ -148,16 +150,14 @@ Active recordings, including those on independent task and helper figures, are f
 the last eligible draw and before optional inspection. Early End finishes admitted work before
 finalizing its recordings.
 
-With the Qt status bar enabled, a workflow figure counts ordinary new entries at workflow input
-after successful processing. A task with its own figure counts entries at its resolved task input.
+With the Qt status bar enabled, a workflow figure counts ordinary new entries admitted at workflow input. A task with its own figure counts entries at its resolved task input.
 Tasks sharing the workflow figure do not count their downstream deliveries again. Obsolete
 entries and control packets, including end of stream, do not increase the count.
 Updates counts every admitted Plottable update call, including delegated calls, even when the
-refresh ceiling suppresses a draw. Comparing Updates with Instances shows plotting activity
+step rate or pending-change check skips a draw. Comparing Updates with Instances shows plotting activity
 for the processed input volume. Instances is shown only on stream figures. Status values are
-published at completed refreshes. A refresh during processing shows the latest credited input. Frames counts visible
-refreshes, and Refresh Ratio shows Frames divided by Updates as a percentage. The ratio is
-unavailable before the first update and can exceed 100% after independent redraws.
+published at completed refreshes. A refresh during processing shows the latest credited input. Frames counts completed on-screen
+refreshes, including independent redraws.
 The status bar also shows the rolling refresh rate over up to 25 intervals.
 Pause freezes the rate. Play or a new Step starts a fresh measurement window, and
 synchronous recording contributes to the measured intervals. Pause suspends recording frame
