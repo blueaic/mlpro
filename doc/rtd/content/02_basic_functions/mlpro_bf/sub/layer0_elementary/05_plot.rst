@@ -196,7 +196,7 @@ The **Show status bar** switch controls the native metrics below the canvas.
 **Instances** appears on stream figures and counts ordinary new entries admitted at the
 figure's input boundary. **Updates** counts every admitted ``Plottable.update_plot`` call,
 including delegated calls, before refresh suppression. Comparing Updates with Instances shows
-plot-call activity for a given input volume. **Frames** counts completed on-screen refreshes.
+plot-call activity for a given input volume. **Artists** shows the current axes' data / total artist\ncounts. Data includes lines, collections, patches, images, texts and custom artists; total also\nincludes axis decorations, titles and legends. An increasing count may indicate obsolete artists\nthat have not been removed. **Frames** counts completed on-screen refreshes.
 The displayed values are snapshots taken at completed refreshes. Credit earned after a
 refresh appears on the next one.
 **FPS** is the number of measured intervals divided by their elapsed time over the most recent
