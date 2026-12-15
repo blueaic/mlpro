@@ -22,10 +22,11 @@
 ## -- 2024-06-26  1.9.0     DA       Refactoring
 ## -- 2024-12-11  1.9.1     DA       Pseudo class Figure if matplotlib is not installed
 ## -- 2025-06-08  2.0.0     DA       Refactoring of Point._update_plot*: new return parameter
+## -- 2026-12-15  2.0.1     DA       Initialize artist references only on actual plot initialization
 ## -------------------------------------------------------------------------------------------------
 
 """
-Ver. 2.0.0 (2025-06-08)
+Ver. 2.0.1 (2026-12-15)
 
 This module provides a property class for the geometric shape 'point'.
 
@@ -81,11 +82,28 @@ class Point (Property):
     C_PLOT_MARKER       = '+'
 
 ## -------------------------------------------------------------------------------------------------
-    def init_plot(self, p_figure: Figure = None, p_plot_settings: PlotSettings = None, **p_kwargs):
+    def _init_point_artists(self):
         self._plot_pos = None
         self._plot_vel = None
         self.marker    = self.C_PLOT_MARKER
-        super().init_plot(p_figure, p_plot_settings, **p_kwargs)
+
+
+## -------------------------------------------------------------------------------------------------
+    def _init_plot_2d(self, p_figure: Figure, p_settings: PlotSettings):
+        super()._init_plot_2d(p_figure=p_figure, p_settings=p_settings)
+        self._init_point_artists()
+
+
+## -------------------------------------------------------------------------------------------------
+    def _init_plot_3d(self, p_figure: Figure, p_settings: PlotSettings):
+        super()._init_plot_3d(p_figure=p_figure, p_settings=p_settings)
+        self._init_point_artists()
+
+
+## -------------------------------------------------------------------------------------------------
+    def _init_plot_nd(self, p_figure: Figure, p_settings: PlotSettings):
+        super()._init_plot_nd(p_figure=p_figure, p_settings=p_settings)
+        self._init_point_artists()
 
 
 ## -------------------------------------------------------------------------------------------------
