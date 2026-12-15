@@ -14,10 +14,11 @@
 # -- 2026-12-15  1.3.0     DA       Verify waiting FPS pacing and remove IPS validation
 # --                                - Verify integer FPS validation
 # -- 2026-12-15  1.3.1     DA       Verify native 3D axis drawing transitions
+# -- 2026-12-15  1.3.2     DA       Cover repeated Point plot initialization
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 1.3.1 (2026-12-15)
+Ver. 1.3.2 (2026-12-15)
 
 Verify native plotting and settings without a stream workflow.
 """
@@ -1320,3 +1321,41 @@ def test_qt_artist_metrics(qt_plot):
     session.frames = 123456789
     session.update_status()
     assert [label.parentWidget().width() for label in session.labels] == widths
+
+
+# --------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize('p_view', ['2D', '3D'])
+@pytest.mark.parametrize('p_class', ['Point', 'Crosshair', 'Centroid'])
+def test_point_repeated_plot_initialization(qt_plot, p_view, p_class):
+    """
+    Preserve existing artist references on repeated initialization and clean up on removal.
+    """
+
+    from mlpro.bf.math.geometry import Point, Crosshair
+    from mlpro.oa.streams.tasks.clusteranalyzers.clusters.properties.centroid import Centroid
+
+    figure = qt_plot._figure
+    axes = figure.add_subplot(1, 2, 2, projection='3d' if p_view == '3D' else None)
+    settings = PlotSettings(p_view=p_view, p_axes=axes, p_force_fg=False)
+    cls = {'Point': Point, 'Crosshair': Crosshair, 'Centroid': Centroid}[p_class]
+    point = cls(p_name='point', p_visualize=True)
+    point.value = [0.1, 0.2, 0.3] if p_view == '3D' else [0.1, 0.2]
+    baseline = set(axes.get_children())
+
+    try:
+        point.init_plot(p_figure=figure, p_plot_settings=settings)
+        point.update_plot()
+        artist_count = len(axes.get_children())
+        for _ in range(3):
+            previous = point._plot_pos
+            point.init_plot(p_figure=figure, p_plot_settings=settings)
+            assert point._plot_pos is previous
+            point.update_plot()
+            assert len(axes.get_children()) == artist_count
+
+        point.remove_plot(p_refresh=False)
+        assert set(axes.lines).issubset(baseline)
+        assert set(axes.collections).issubset(baseline)
+        assert set(axes.texts).issubset(baseline)
+    finally:
+        point.remove_plot(p_refresh=False)
