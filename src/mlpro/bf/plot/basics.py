@@ -97,10 +97,11 @@
 # --                                - Remove redundant stream-specific instance pacing
 # --                                - Restrict maximum FPS to non-negative integers
 # --                                - Apply live plot horizon changes to all views
+# -- 2026-12-15  3.11.1    DA       Skip 3D axis rendering when axes and grids are disabled
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 3.11.0 (2026-12-15)
+Ver. 3.11.1 (2026-12-15)
 
 This module provides various classes related to data plotting.
 
@@ -1806,7 +1807,14 @@ class Plottable:
                     ),
                 )
 
-        # 2. Apply only the changed native 3D option to preserve interactive navigation.
+        # 2. Skip native 3D axis drawing when neither decorations nor grids are needed.
+        if axes.name == '3d' and p_name in (None, 'show_axes', 'show_grids'):
+            if settings.show_axes or settings.show_grids:
+                axes.set_axis_on()
+            else:
+                axes.set_axis_off()
+
+        # 3. Apply only the changed native 3D option to preserve interactive navigation.
         if axes.name == '3d':
             if p_name in (None, 'view_3d_projection', 'view_3d_focal_length'):
                 focal_length = (
