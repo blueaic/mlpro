@@ -1395,11 +1395,12 @@ class Plottable:
         Refreshes the plot.
         """
 
-        # 1. Maintain the existing step-rate counter.
+        # 1 Maintain the existing step-rate counter.
         settings = self._plot_settings
         settings._plot_step_counter = mod(settings._plot_step_counter + 1, settings.step_rate)
 
-        # 2. Check demand and the ceiling for this figure before changing its camera.
+
+        # 2 Check demand and the ceiling for this figure before changing its camera.
         figure = self._figure
         if settings._plot_step_counter != 0 or not settings._refresh_required:
             if self._plot_backend.on_gui_thread():
@@ -1412,7 +1413,8 @@ class Plottable:
                 self._service_plot_events()
                 return
 
-        # 3. Advance each axes once and render in the established draw/flush order.
+
+        # 3 Advance each axes once and render in the established draw/flush order.
         for axes, owner in figure._mlpro_axes.items():
             axes_settings = owner.get_plot_settings()
             if (
