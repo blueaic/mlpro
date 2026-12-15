@@ -35,11 +35,13 @@ An update changes the relevant Matplotlib artists during the processing call.
 host's ``p_max_fps`` then sets the minimum interval between automatic draw starts. The
 first eligible draw proceeds immediately. At the default 25 FPS, the interval is 40 ms.
 A draw that takes 60 ms already covers that interval. Set the limit to zero to disable it.
-When the step rate, dirty check or refresh ceiling suppresses a draw, Qt still processes events.
+When an eligible draw would start too early, plotting waits for the remaining interval instead
+of dropping the frame. Only the step rate and pending-change checks skip automatic draws.
 An eligible interactive workflow also services its master canvas after a packet if the canvas
 received no event service during dispatch. A skipped draw preserves pending changes.
-Available data, drawing cost and the update step rate determine the observed frequency. The
-ceiling introduces no timer or delay. An actual draw occurs before event service. While recording,
+Available data, drawing cost and the update step rate determine the observed frequency.
+Together, the step rate and FPS limit control demonstration speed and visual resolution.
+With visualization disabled, no plotting delay is introduced. An actual draw occurs before event service. While recording,
 each completed refresh contributes one frame, including a final pending draw and a successful
 live settings redraw. Event servicing, suppressed refreshes and export renders add no frames.
 Playback speed comes from the recording settings. Recording can slow interactive updates because
@@ -164,7 +166,7 @@ Select **Plot settings** on the MLPro toolbar, including in windows without work
 Select the MLPro logo beside it to open the documentation. If the figure has independent
 settings, use the target selector to switch among configurations. The initial target follows the last axes you interacted
 with, or the figure host. Changes apply immediately to all plots sharing the selected settings.
-Appearance and Refresh and stream pacing start expanded. 3D Camera and Depth Shading,
+Appearance and Refresh pacing start expanded. 3D Camera and Depth Shading,
 3D Plane Images, Video Recording and **2D/3D Data Points** start collapsed when applicable.
 The shared data points group contains collapsed **Marker Style** and **Temporal Fading** sections,
 in that order. Configure any eligible view before its first observation or after another view
@@ -175,7 +177,7 @@ All three start collapsed. Hover over a label, field,
 group toggle or toolbar action for defaults, units, special values and practical guidance.
 Numerical ranges appear beside their labels.
 ``p_force_fg=True`` keeps a Qt window on top by default. Set it to false in the initial settings
-or turn off **Keep window on top** in the dialog. Adjust the step rate and refresh ceiling.
+or turn off **Keep window on top** in the dialog. Adjust **Draw step** and **Maximum FPS**.
 For 3D plots, edit projection, focal length, box aspect, applicable depth shading and rotation.
 For ND plots, set the visible history over retained observations. The master also offers step
 size and the final-wait preference before exhaustion.

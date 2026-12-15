@@ -12,10 +12,11 @@
 # --                                - Verify ND histories and workflow recording boundaries
 # --                                - Verify the rolling refresh window during admitted steps
 # -- 2026-12-10  1.3.0     DA       Verify inactive settings and delegated update counts
+# -- 2026-12-15  1.4.0     DA       Remove obsolete instance pacing tests
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 1.3.0 (2026-12-10)
+Ver. 1.4.0 (2026-12-15)
 
 Verify plot ownership, automatic refresh and native Qt workflow interaction.
 """
@@ -500,7 +501,6 @@ def test_settings_restore_per_owner(qt_demo, monkeypatch, report_summary):
     original._edit_plot_option(p_name='force_fg', p_value=False)
     original._edit_plot_option(p_name='show_axes', p_value=False)
     original._edit_plot_option(p_name='step_size', p_value=10)
-    original._edit_plot_option(p_name='max_instances_per_sec', p_value=120)
     original._edit_plot_option(p_name='show_legend', p_value=False)
     history._edit_plot_option(p_name='dark_mode', p_value=True)
     history._edit_plot_option(p_name='plot_horizon', p_value=25)
@@ -534,7 +534,7 @@ def test_settings_restore_per_owner(qt_demo, monkeypatch, report_summary):
         assert copy.get_plot_settings() is settings and own is not settings
         assert not settings.force_fg and not settings.show_axes and settings.step_size == 10
         assert settings.start_paused and settings.max_fps == 25
-        assert settings.max_instances_per_sec == 120 and not settings.show_legend
+        assert not settings.show_legend
         assert own.dark_mode and own.plot_horizon == 25 and settings.plot_horizon == 500
         flag = QtCore.Qt.WindowType.WindowStaysOnTopHint
         assert not restored._plot_window.windowFlags() & flag
@@ -665,51 +665,6 @@ def test_view_selection_keeps_toolbar_and_shared_bindings(qt_demo, report_summar
 
     report_summary('Shared view initialization', 'ND startup with an embedded stream task',
                    'switched to native 3D on the first packet and kept the toolbar')
-
-
-# --------------------------------------------------------------------------------------------------
-def test_visual_instance_pacing(qt_demo, monkeypatch, report_summary):
-    """
-    Verify packet pacing, live rate changes and cancellation with a simulated clock.
-    """
-
-    from mlpro.bf.streams import basics
-
-    workflow = qt_demo.get_workflow()
-    settings = workflow.get_plot_settings()
-    settings.max_instances_per_sec = 100
-    now = [0.0]
-    waits = []
-
-    def wait(p_duration):
-        waits.append(p_duration)
-        now[0] += p_duration + 1e-12
-
-    monkeypatch.setattr(basics.time, 'monotonic', lambda: now[0])
-    monkeypatch.setattr(workflow._figure.canvas, 'start_event_loop', wait)
-
-    assert workflow._pace_instances(p_count=3)
-    assert not waits
-    assert workflow._pace_instances(p_count=2)
-    assert now[0] == pytest.approx(0.03)
-    assert workflow._pace_instances(p_count=1)
-    assert now[0] == pytest.approx(0.05)
-
-    settings.max_instances_per_sec = 0
-    count = len(waits)
-    assert workflow._pace_instances(p_count=10)
-    assert len(waits) == count and workflow._ips_last_start is None
-
-    settings.max_instances_per_sec = 100
-    assert workflow._pace_instances(p_count=1)
-
-    def end(p_duration):
-        workflow._end_requested = True
-
-    monkeypatch.setattr(workflow._figure.canvas, 'start_event_loop', end)
-    assert not workflow._pace_instances(p_count=1)
-    report_summary('Visual IPS pacing', '100 IPS, simulated clock',
-                   'batch spacing, unlimited mode and cancellation verified')
 
 
 # --------------------------------------------------------------------------------------------------

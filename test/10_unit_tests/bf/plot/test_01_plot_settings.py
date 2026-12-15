@@ -11,10 +11,11 @@
 # --                                - Verify figure recording, status metrics and toolbar branding
 # --                                - Verify the dedicated toolbar, resolution choices and rolling FPS
 # -- 2026-12-10  1.2.0     DA       Verify fixed framing, toolbar placement and five status metrics
+# -- 2026-12-15  1.3.0     DA       Verify waiting FPS pacing and remove IPS validation
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 1.2.0 (2026-12-10)
+Ver. 1.3.0 (2026-12-15)
 
 Verify native plotting and settings without a stream workflow.
 """
@@ -77,8 +78,6 @@ def qt_plot(monkeypatch, tmp_path):
     'p_options',
     [
         pytest.param({'p_max_fps': -1}, id='negative-ceiling'),
-        pytest.param({'p_max_instances_per_sec': -1}, id='negative-ips'),
-        pytest.param({'p_max_instances_per_sec': float('inf')}, id='non-finite-ips'),
         pytest.param({'p_show_legend': 1}, id='non-boolean-legend'),
         pytest.param({'p_max_fps': float('nan')}, id='non-finite-ceiling'),
         pytest.param({'p_step_size': 0}, id='zero-step-size'),
@@ -100,145 +99,127 @@ def test_invalid_plot_settings(p_options, report_summary):
 
 
 # --------------------------------------------------------------------------------------------------
-def test_refresh_ceiling_and_axes_ownership(qt_plot, monkeypatch, report_summary):
+def test_refresh_pacing_and_step_rate(qt_plot, monkeypatch, report_summary):
     """
-    Apply the host ceiling only after the step and dirty checks.
+    Pace only requested draws and retain changes across skipped steps.
     """
 
-    # 1. Create a second independently configured axes on the master figure.
-    from mlpro.bf.plot import Plottable
     from mlpro.bf.plot import basics
 
-    class Embedded(Plottable):
-        C_PLOT_ACTIVE = True
-
-    workflow = qt_plot
-    settings = workflow.get_plot_settings()
-    embedded = Embedded(p_visualize=True)
-    settings_2 = PlotSettings(
-        p_view='3D', p_pos_x=2, p_id=2, p_max_fps=0, p_3d_init_roll=12, p_3d_auto_rotate_roll=2
-    )
-    embedded.init_plot(p_figure=workflow._figure, p_plot_settings=settings_2)
-    assert settings.axes is not settings_2.axes
-    assert settings_2.axes.roll == 12
-
+    plot = qt_plot
+    settings = plot.get_plot_settings()
+    figure = plot._figure
     now = [5.0]
     calls = []
-    canvas = workflow._figure.canvas
+    waits = []
+
+    def wait(p_duration):
+        waits.append(p_duration)
+        now[0] += p_duration
+
     monkeypatch.setattr(basics, 'monotonic', lambda: now[0])
-    monkeypatch.setattr(canvas, 'draw', lambda: calls.append('draw'))
-    monkeypatch.setattr(canvas, 'flush_events', lambda: calls.append('flush'))
-    settings._set_option(p_name='max_fps', p_value=4)
-    settings._set_option(p_name='step_rate', p_value=2)
+    monkeypatch.setattr(basics, 'sleep', wait)
+    monkeypatch.setattr(figure.canvas, 'draw', lambda: calls.append('draw'))
+    monkeypatch.setattr(figure.canvas, 'flush_events', lambda: calls.append('flush'))
+    figure._mlpro_last_draw = None
+    settings._plot_step_counter = 0
+    settings.max_fps = 4
+    settings.step_rate = 2
     settings._refresh_required = True
-    workflow.refresh_plot()
-    assert calls == ['flush']
-    calls.clear()
+    azim = settings.axes.azim
 
-    # 2. Draw first, suppress an early draw using the host's ceiling and retain demand.
-    workflow.refresh_plot()
+    # 1 Skip the first step without waiting or losing pending changes
+    plot.refresh_plot()
+    assert not calls and not waits
+    assert settings._refresh_required and settings.axes.azim == azim
+
+
+    # 2 Draw immediately on the first eligible step
+    plot.refresh_plot()
     assert calls == ['draw', 'flush']
-    assert settings_2.axes.roll == 14
+    assert not waits and not settings._refresh_required
+    assert settings.axes.azim == pytest.approx(azim + 1.5)
+
+
+    # 3 Wait for the next eligible draw rather than dropping it
     now[0] = 5.24
-    settings_2._refresh_required = True
-    embedded.refresh_plot()
-    assert calls[-1:] == ['flush']
-    assert settings_2._refresh_required and settings_2.axes.roll == 14
-    now[0] = 5.25
-    embedded.refresh_plot()
-    assert calls == ['draw', 'flush', 'flush', 'draw', 'flush']
-    assert not settings_2._refresh_required
-    assert settings_2.axes.roll == 16
+    settings._refresh_required = True
+    plot.refresh_plot()
+    assert not waits and settings._refresh_required
+    plot.refresh_plot()
+    assert waits == pytest.approx([0.01])
+    assert calls == ['draw', 'flush', 'draw', 'flush']
+    assert not settings._refresh_required
+    assert settings.axes.azim == pytest.approx(azim + 3.0)
 
-    # 3. Preserve a new manual camera position and support unlimited refresh.
-    settings.axes.view_init(azim=20, elev=40, roll=17)
-    now[0] = 5.55
-    settings_2._refresh_required = True
-    embedded.refresh_plot()
-    assert settings.axes.azim == 21.5 and settings.axes.elev == 40
-    settings._set_option(p_name='max_fps', p_value=0)
-    settings_2._refresh_required = True
-    embedded.refresh_plot()
-    assert calls.count('draw') == 4
 
-    embedded.remove_plot(p_refresh=False)
-    assert settings_2._last_registered is None
-    settings.register(p_plot_obj=workflow)
-    assert settings.is_last_registered(p_plot_obj=workflow)
-    report_summary(
-        'Figure refresh',
-        'two independently configured 3D axes, 4 FPS then unlimited',
-        'four draws, one flush-only refresh, rotation once per actual draw',
-    )
+    # 4 Avoid waiting or drawing when no changes are pending
+    plot.refresh_plot()
+    plot.refresh_plot()
+    assert len(waits) == 1 and len(calls) == 4
+
+    report_summary('Refresh pacing', '4 FPS, draw step 2',
+                   'only eligible dirty draws wait and no requested draw is dropped')
 
 
 # --------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize('p_duration', [10, 60], ids=['10-ms', '60-ms'])
 def test_refresh_ceiling_measures_draw_starts(qt_plot, monkeypatch, p_duration, report_summary):
     """
-    Include the time spent drawing in the figure host's 40 ms interval.
+    Include the time spent drawing in the minimum 40 ms draw-start interval.
     """
 
-    # 1. Simulate a renderer with a known duration on an independently configured plot.
     from mlpro.bf.plot import basics
 
-    host = qt_plot
-    figure = host._figure
-    guest = Visual(p_visualize=True)
-    guest.init_plot(
-        p_figure=figure,
-        p_plot_settings=PlotSettings(p_view='3D', p_pos_x=2, p_id=2, p_max_fps=0),
-    )
-    now = [0]
+    plot = qt_plot
+    figure = plot._figure
+    settings = plot.get_plot_settings()
+    settings.max_fps = 25
+    settings.step_rate = 1
+    figure._mlpro_last_draw = None
+    now = [0.0]
     calls = []
+    waits = []
 
     def draw():
-        assert figure._mlpro_last_draw == now[0] / 1000
-        calls.append(('draw', now[0]))
+        assert figure._mlpro_last_draw == pytest.approx(now[0])
+        calls.append(now[0])
+        now[0] += p_duration / 1000
+
+    def wait(p_duration):
+        waits.append(p_duration)
         now[0] += p_duration
 
-    monkeypatch.setattr(basics, 'monotonic', lambda: now[0] / 1000)
+    monkeypatch.setattr(basics, 'monotonic', lambda: now[0])
+    monkeypatch.setattr(basics, 'sleep', wait)
     monkeypatch.setattr(figure.canvas, 'draw', draw)
-    monkeypatch.setattr(figure.canvas, 'flush_events', lambda: calls.append(('flush', now[0])))
+    monkeypatch.setattr(figure.canvas, 'flush_events', lambda: None)
 
-    # 2. Draw first at zero, then request a draw from the guest on the same figure.
-    host.get_plot_settings()._refresh_required = True
-    host.refresh_plot()
-    assert calls == [('draw', 0), ('flush', p_duration)]
-    assert figure._mlpro_last_draw == 0
-
-    settings = guest.get_plot_settings()
+    # 1 Draw the first frame immediately
     settings._refresh_required = True
-    if p_duration == 10:
-        for before_boundary in (10, 39):
-            now[0] = before_boundary
-            guest.refresh_plot()
-            assert calls[-1] == ('flush', now[0])
-            assert settings._refresh_required
-            assert figure._mlpro_last_draw == 0
-        assert [time for action, time in calls if action == 'draw'] == [0]
-        now[0] = 40
+    plot.refresh_plot()
+    assert calls == [0] and not waits
 
-    second_start = now[0]
-    guest.refresh_plot()
-    assert calls[-2:] == [('draw', second_start), ('flush', second_start + p_duration)]
+
+    # 2 Wait only for the remaining interval before the next draw
+    settings._refresh_required = True
+    plot.refresh_plot()
+    second_start = max(0.04, p_duration / 1000)
+    assert calls == pytest.approx([0, second_start])
+    assert waits == pytest.approx([0.03] if p_duration == 10 else [])
     assert not settings._refresh_required
-    assert figure._mlpro_last_draw == second_start / 1000
 
-    # 3. Disabling the host ceiling admits the guest again immediately.
-    host.get_plot_settings().max_fps = 0
+
+    # 3 Disable pacing without changing the refresh demand
+    settings.max_fps = 0
     settings._refresh_required = True
-    guest.refresh_plot()
-    assert calls[-2:] == [
-        ('draw', second_start + p_duration),
-        ('flush', second_start + 2 * p_duration),
-    ]
-    guest.remove_plot(p_refresh=False)
-    report_summary(
-        'Draw-start refresh interval',
-        f'25 FPS and two plot settings, simulated {p_duration} ms draw',
-        f'second draw starts at {second_start} ms, uncapped draw starts at once',
-    )
+    count = len(waits)
+    plot.refresh_plot()
+    assert len(waits) == count
+    assert calls[-1] == pytest.approx(second_start + p_duration / 1000)
+
+    report_summary('Draw-start refresh interval', f'25 FPS, {p_duration} ms draw',
+                   f'second draw starts at {second_start * 1000:g} ms')
 
 
 # --------------------------------------------------------------------------------------------------
@@ -640,7 +621,7 @@ def test_native_settings_button_and_groups(qt_plot, monkeypatch, report_summary)
     assert not dialog.findChild(QtWidgets.QComboBox, 'mlpro-settings-target').isVisible()
     groups = {widget.text(): widget for widget in dialog.findChildren(QtWidgets.QToolButton)}
     assert groups['Appearance'].isChecked()
-    assert groups['Refresh and stream pacing'].isChecked()
+    assert groups['Refresh pacing'].isChecked()
     assert not groups['3D Plane Images'].isChecked()
     assert not groups['3D Camera and Depth Shading'].isChecked()
     assert not groups['Plane 6'].isChecked()

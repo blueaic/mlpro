@@ -94,6 +94,7 @@
 # --                                - Correct PlotSettings parameter documentation
 # -- 2026-12-15  3.11.0    DA       Simplify refresh using shared plot settings and axes
 # --                                - Pace requested refreshes instead of dropping frames
+# --                                - Remove redundant stream-specific instance pacing
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -184,11 +185,8 @@ class PlotSettings(KWArgs):
     p_view_autoselect : bool
         If True, the final view is automatically selected during runtime. Default = True.
     p_max_fps : float, optional
-        Automatic draws per figure per second, measured between draw starts. Zero disables the
-        ceiling. Default is 25.
-    p_max_instances_per_sec : float, optional
-        Maximum input instances per second in a visualized synchronous workflow. Zero disables
-        pacing. Default is zero.
+        Maximum automatic draws per second, measured between draw starts. Requested draws
+        wait when necessary instead of being skipped. Zero disables pacing. Default is 25.
     p_show_legend : bool, optional
         Display the axes legend. Default is True.
     p_dark_mode : bool, optional
@@ -344,7 +342,6 @@ class PlotSettings(KWArgs):
         'show_axes',
         'show_grids',
         'show_legend',
-        'max_instances_per_sec',
         'force_fg',
         'max_fps',
         'step_rate',
@@ -396,7 +393,6 @@ class PlotSettings(KWArgs):
         p_start_paused: bool = True,
         p_step_size: int = 1,
         p_wait_at_end: bool = True,
-        p_max_instances_per_sec: float = 0.0,
         p_show_legend: bool = True,
         p_background_image: str | Path | None = None,
         p_show_background: bool = False,
@@ -457,7 +453,6 @@ class PlotSettings(KWArgs):
             ('step_rate', p_step_rate),
             ('force_fg', p_force_fg),
             ('max_fps', p_max_fps),
-            ('max_instances_per_sec', p_max_instances_per_sec),
             ('show_legend', p_show_legend),
             ('dark_mode', p_dark_mode),
             ('show_axes', p_show_axes),
@@ -596,7 +591,7 @@ class PlotSettings(KWArgs):
                 valid = isinstance(p_value, bool)
             case _:
                 valid = self._is_finite_number(p_value=p_value)
-                if valid and p_name in ('max_fps', 'max_instances_per_sec'):
+                if valid and p_name == 'max_fps':
                     valid = p_value >= 0
                 elif valid and p_name == 'view_3d_focal_length':
                     valid = p_value > 0
@@ -912,7 +907,6 @@ class PlotSettings(KWArgs):
             p_id=self.id,
             p_view_autoselect=self.view_autoselect,
             p_max_fps=self.max_fps,
-            p_max_instances_per_sec=self.max_instances_per_sec,
             p_show_legend=self.show_legend,
             p_show_statusbar=self.show_statusbar,
             p_video_format=self.video_format,
@@ -1897,7 +1891,6 @@ class Plottable:
             settings._save_option(p_name='video_height')
         if p_name in (
             'max_fps',
-            'max_instances_per_sec',
             'step_rate',
             'step_size',
             'wait_at_end',

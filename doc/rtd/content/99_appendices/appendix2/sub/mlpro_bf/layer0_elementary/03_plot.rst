@@ -7,8 +7,8 @@ See :ref:`DataPlotting` for backend selection, figure ownership, independent axe
 camera controls, live toolbar settings, canvas layers, 3D image planes, and data marker styles.
 Settings persistence follows figure, axes and data plot ownership. Canvas images are opt-in.
 3D image-plane resolution defaults to 100 cells on the longest raster edge and accepts 1–1000. Base 3D stream observations use one native scatter for both fading states. The host's ``p_max_fps`` sets the minimum
-interval between automatic draw starts after the step-rate and pending-change checks. A
-suppressed draw retains pending changes.
+interval between automatic draw starts after the step-rate and pending-change checks. An
+eligible draw waits for the remaining interval rather than being dropped.
 
 .. image:: images/MLPro-BF-Plot_class_diagram.drawio.png
    :scale: 50%

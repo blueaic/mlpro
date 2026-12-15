@@ -20,6 +20,7 @@
 # --                                - Reset visualization metrics on demand
 # -- 2026-12-15  0.8.0     DA       Refine source formatting and logical code sections
 # --                                - Bind the Qt session directly to the figure
+# --                                - Remove IPS and explain waiting FPS pacing
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -786,14 +787,10 @@ class PlotBackendqtagg(PlotBackend):
             'video_crf': 'H.264 compression quality. Lower values retain more detail.',
 
             'max_fps': (
-                'Cap redraws in frames per second. Zero disables the cap. Lower it to save '
-                'rendering time.'
+                'Limit automatic redraws to the specified frames per second by waiting when '
+                'necessary. No requested frames are skipped. Zero disables pacing.'
             ),
-            'max_instances_per_sec': (
-                'Cap input in instances per second. Zero disables pacing. Lower it for live '
-                'inspection.'
-            ),
-            'step_rate': 'Draw every N plot updates. The frame-rate cap still applies.',
+            'step_rate': 'Draw every N plot updates. Maximum FPS paces the requested draws.',
             'plot_horizon': (
                 'Show this many retained observations. Zero or a negative integer shows '
                 'all retained data.'
@@ -1027,13 +1024,10 @@ class PlotBackendqtagg(PlotBackend):
             option('aspect_ratio', 'Aspect Ratio', choices(settings._video_choices['aspect_ratio']))
 
 
-        # 6 Configure refresh and stream pacing
-        layout = group(column, 'Refresh and stream pacing', True)
+        # 6 Configure refresh pacing
+        layout = group(column, 'Refresh pacing', True)
         if owns_figure:
             option('max_fps', 'Maximum FPS (≥0)', p_parse=float)
-            if hasattr(p_plot, '_pace_instances'):
-                option('max_instances_per_sec', 'Maximum IPS (≥0)',
-                       p_parse=float)
         option('step_rate', 'Draw step (≥1)', p_parse=int)
         option('plot_horizon', 'Visible history', p_parse=int)
         if controls is not None and controls.settings is settings:

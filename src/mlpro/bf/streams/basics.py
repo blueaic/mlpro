@@ -114,6 +114,7 @@
 # --                                - Delegate plot metrics and recording to the backend
 # --                                - Reset metrics at scenario start and after view changes
 # -- 2026-12-15  3.11.0    DA       Refine source formatting of StreamTask plot methods
+# --                                - Remove redundant instance pacing from StreamWorkflow
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -2485,8 +2486,6 @@ class StreamWorkflow(StreamTask, Workflow):
         self._end_requested = False
         self._dispatch_active = False
         self._inspecting = False
-        self._ips_last_start = None
-        self._ips_last_count = 0
 
         Workflow.__init__(
             self,
@@ -2537,7 +2536,7 @@ class StreamWorkflow(StreamTask, Workflow):
                     self._finish_plot_recordings()
                     return
 
-            if not self._pace_instances(p_count=len(p_instances) if p_instances is not None else 1):
+            if self._end_requested:
                 self._finish_plot_recordings()
                 return
 
@@ -2623,58 +2622,6 @@ class StreamWorkflow(StreamTask, Workflow):
         for figure in figures:
             if figure is not None:
                 self._plot_backend.stop_recording(p_figure=figure, p_flush=True)
-
-
-# --------------------------------------------------------------------------------------------------
-    def _pace_instances(self, p_count: int) -> bool:
-        """
-        Pace input packets once at the visualized synchronous workflow boundary.
-
-        Parameters
-        ----------
-        p_count : int
-            Number of input instances in the packet (one cycle for implicit input).
-
-        Returns
-        -------
-        bool
-            Whether dispatch remains permitted.
-        """
-
-        if not self._plot_initialized:
-            return not self._end_requested
-
-        settings = self.get_plot_settings()
-        if settings is None or settings.max_instances_per_sec == 0:
-            self._ips_last_start = None
-            self._ips_last_count = 0
-            return not self._end_requested
-
-        while not self._end_requested:
-            if self._controls is not None and not (self._playing or self._step_remaining):
-                self._controls.wait()
-                continue
-
-            rate = settings.max_instances_per_sec
-            now = time.monotonic()
-            if rate == 0:
-                self._ips_last_start = None
-                self._ips_last_count = 0
-                return True
-
-            remaining = (
-                0 if self._ips_last_start is None
-                else self._ips_last_start + self._ips_last_count / rate - now
-            )
-            if remaining <= 0:
-                self._ips_last_start = now
-                self._ips_last_count = p_count
-                return True
-
-            # Short native event-loop waits keep navigation and controls responsive.
-            self._figure.canvas.start_event_loop(min(remaining, 0.01))
-
-        return False
 
 
 # --------------------------------------------------------------------------------------------------
@@ -2971,8 +2918,6 @@ class StreamScenario(ScenarioBase):
         self._iterator.set_random_seed(p_seed=p_seed)
         self._eos_emitted = False
         self._workflow._end_requested = False
-        self._workflow._ips_last_start = None
-        self._workflow._ips_last_count = 0
         if self._workflow._controls is not None:
             self._workflow._controls.exhausted = False
             self._workflow._step_remaining = 0
