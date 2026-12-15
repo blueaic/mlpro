@@ -21,6 +21,7 @@
 # -- 2026-12-15  0.8.0     DA       Refine source formatting and logical code sections
 # --                                - Bind the Qt session directly to the figure
 # --                                - Remove IPS and explain waiting FPS pacing
+# --                                - Accept integer maximum FPS values
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -788,7 +789,7 @@ class PlotBackendqtagg(PlotBackend):
 
             'max_fps': (
                 'Limit automatic redraws to the specified frames per second by waiting when '
-                'necessary. No requested frames are skipped. Zero disables pacing.'
+                'necessary. Enter a whole number. No requested frames are skipped. Zero disables pacing.'
             ),
             'step_rate': 'Draw every N plot updates. Maximum FPS paces the requested draws.',
             'plot_horizon': (
@@ -1027,7 +1028,7 @@ class PlotBackendqtagg(PlotBackend):
         # 6 Configure refresh pacing
         layout = group(column, 'Refresh pacing', True)
         if owns_figure:
-            option('max_fps', 'Maximum FPS (≥0)', p_parse=float)
+            option('max_fps', 'Maximum FPS (≥0)', p_parse=int)
         option('step_rate', 'Draw step (≥1)', p_parse=int)
         option('plot_horizon', 'Visible history', p_parse=int)
         if controls is not None and controls.settings is settings:

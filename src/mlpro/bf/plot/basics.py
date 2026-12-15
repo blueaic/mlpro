@@ -95,6 +95,7 @@
 # -- 2026-12-15  3.11.0    DA       Simplify refresh using shared plot settings and axes
 # --                                - Pace requested refreshes instead of dropping frames
 # --                                - Remove redundant stream-specific instance pacing
+# --                                - Restrict maximum FPS to non-negative integers
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -184,7 +185,7 @@ class PlotSettings(KWArgs):
         Optional unique id of the subplot within the figure. Default = 1.
     p_view_autoselect : bool
         If True, the final view is automatically selected during runtime. Default = True.
-    p_max_fps : float, optional
+    p_max_fps : int, optional
         Maximum automatic draws per second, measured between draw starts. Requested draws
         wait when necessary instead of being skipped. Zero disables pacing. Default is 25.
     p_show_legend : bool, optional
@@ -374,7 +375,7 @@ class PlotSettings(KWArgs):
         p_force_fg: bool = True,
         p_id: int = 1,
         p_view_autoselect: bool = True,
-        p_max_fps: float = 25.0,
+        p_max_fps: int = 25,
         p_dark_mode: bool = False,
         p_show_axes: bool = True,
         p_show_grids: bool = True,
@@ -558,6 +559,11 @@ class PlotSettings(KWArgs):
             return p_value
 
         match p_name:
+            case 'max_fps':
+                valid = isinstance(p_value, Integral) and not isinstance(p_value, bool)
+                valid = valid and p_value >= 0
+                if valid:
+                    p_value = int(p_value)
             case 'step_rate' | 'step_size' | 'plot_horizon':
                 valid = isinstance(p_value, Integral) and not isinstance(p_value, bool)
                 valid = valid and (p_name == 'plot_horizon' or p_value > 0)
@@ -591,9 +597,7 @@ class PlotSettings(KWArgs):
                 valid = isinstance(p_value, bool)
             case _:
                 valid = self._is_finite_number(p_value=p_value)
-                if valid and p_name == 'max_fps':
-                    valid = p_value >= 0
-                elif valid and p_name == 'view_3d_focal_length':
+                if valid and p_name == 'view_3d_focal_length':
                     valid = p_value > 0
                 if valid:
                     p_value = float(p_value)
@@ -730,7 +734,11 @@ class PlotSettings(KWArgs):
                             p_value=saved[name], p_restore=True
                         )
                     else:
-                        self._set_option(p_name=name, p_value=saved[name])
+                        value = saved[name]
+                        # Preserve integer-valued FPS settings saved by earlier versions.
+                        if name == 'max_fps' and isinstance(value, float) and value.is_integer():
+                            value = int(value)
+                        self._set_option(p_name=name, p_value=value)
                 except (ParamError, OverflowError):
                     continue
 

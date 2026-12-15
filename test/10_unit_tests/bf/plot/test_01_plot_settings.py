@@ -12,6 +12,7 @@
 # --                                - Verify the dedicated toolbar, resolution choices and rolling FPS
 # -- 2026-12-10  1.2.0     DA       Verify fixed framing, toolbar placement and five status metrics
 # -- 2026-12-15  1.3.0     DA       Verify waiting FPS pacing and remove IPS validation
+# --                                - Verify integer FPS validation
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -78,6 +79,9 @@ def qt_plot(monkeypatch, tmp_path):
     'p_options',
     [
         pytest.param({'p_max_fps': -1}, id='negative-ceiling'),
+        pytest.param({'p_max_fps': 2.5}, id='fractional-ceiling'),
+        pytest.param({'p_max_fps': 25.0}, id='float-ceiling'),
+        pytest.param({'p_max_fps': True}, id='boolean-ceiling'),
         pytest.param({'p_show_legend': 1}, id='non-boolean-legend'),
         pytest.param({'p_max_fps': float('nan')}, id='non-finite-ceiling'),
         pytest.param({'p_step_size': 0}, id='zero-step-size'),
@@ -123,7 +127,8 @@ def test_refresh_pacing_and_step_rate(qt_plot, monkeypatch, report_summary):
     monkeypatch.setattr(figure.canvas, 'flush_events', lambda: calls.append('flush'))
     figure._mlpro_last_draw = None
     settings._plot_step_counter = 0
-    settings.max_fps = 4
+    settings._set_option(p_name='max_fps', p_value=4)
+    assert type(settings.max_fps) is int
     settings.step_rate = 2
     settings._refresh_required = True
     azim = settings.axes.azim

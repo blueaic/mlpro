@@ -167,7 +167,7 @@ def run_variant(p_variant: str, p_workload: str) -> dict:
             if p_variant not in ('baseline', 'reuse'):
                 options = {
                     'p_show_controls': False,
-                    'p_max_fps': 25.0 if p_variant == 'limited' else 0.0,
+                    'p_max_fps': 25 if p_variant == 'limited' else 0,
                     'p_show_grids': view != '2D',
                 }
 
