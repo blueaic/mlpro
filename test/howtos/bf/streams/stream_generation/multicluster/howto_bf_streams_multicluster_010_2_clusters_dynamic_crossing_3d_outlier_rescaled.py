@@ -105,7 +105,7 @@ if __name__ == "__main__":
     cycle_limit = 1000
     logging     = Log.C_LOG_WE
     visualize   = True
-    step_rate   = 2
+    step_rate   = 1
   
 else:
     # 1.2 Parameters for internal unit test
