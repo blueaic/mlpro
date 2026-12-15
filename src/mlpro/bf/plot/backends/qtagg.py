@@ -18,14 +18,15 @@
 # -- 2026-12-14  0.7.1     DA       Remove refresh ratio from the status bar
 # --                                - Encapsulate native figure sessions
 # --                                - Reset visualization metrics on demand
+# -- 2026-12-15  0.8.0     DA       Refine source formatting and logical code sections
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 0.7.1 (2026-12-14)
+Ver. 0.8.0 (2026-12-15)
 
 This module provides an integration for Matplotlib backend 'qtagg'.
-
 """
+
 
 # Python imports
 from collections import deque
@@ -52,6 +53,7 @@ from mlpro.bf.plot.backends import PlotBackend, WindowGeometry, WSNORMAL, WSMINI
 from mlpro.bf.exceptions import ParamError
 
 
+
 # Public API
 __all__ = ['PlotBackendqtagg', 'PlotBackendQtAgg']
 
@@ -63,7 +65,7 @@ def _marker_icon(p_marker: str, p_color) -> 'QtGui.QIcon':
     Render the native Matplotlib marker path as a Qt combo box icon.
     """
 
-    # 1. Convert normalized native path vertices to a small antialiased preview.
+    # 1 Normalize the native marker path for the preview
     from matplotlib.markers import MarkerStyle
     from matplotlib.path import Path
 
@@ -72,6 +74,9 @@ def _marker_icon(p_marker: str, p_color) -> 'QtGui.QIcon':
     rect = native.get_extents()
     scale = 14 / (max(rect.width, rect.height) or 1)
     center_x = (rect.x0 + rect.x1) / 2
+
+
+    # 2 Build the Qt path from native marker segments
     center_y = (rect.y0 + rect.y1) / 2
     path = QtGui.QPainterPath()
     commands = {
@@ -84,6 +89,9 @@ def _marker_icon(p_marker: str, p_color) -> 'QtGui.QIcon':
         else:
             points = [
                 QtCore.QPointF(10 + (x - center_x) * scale, 10 - (y - center_y) * scale)
+
+
+                # 3 Render the preview into a transparent icon
                 for x, y in zip(vertices[::2], vertices[1::2])
             ]
             commands[code](*points)
@@ -105,7 +113,7 @@ def _color_icon(p_rgba: tuple) -> 'QtGui.QIcon':
     Show a named or custom RGBA color as a native Qt swatch.
     """
 
-    # 1. Border the swatch so white and transparent choices remain identifiable.
+    # 1 Border the swatch so white and transparent choices remain identifiable.
     pixmap = QtGui.QPixmap(20, 20)
     pixmap.fill(QtCore.Qt.GlobalColor.transparent)
     painter = QtGui.QPainter(pixmap)
@@ -129,7 +137,6 @@ class PlotBackendqtagg(PlotBackend):
     C_NAME = 'qtagg'
     C_EDITABLE_SETTINGS = True
 
-
 # --------------------------------------------------------------------------------------------------
     @staticmethod
     def _get_session(p_figure: Figure):
@@ -149,8 +156,12 @@ class PlotBackendqtagg(PlotBackend):
         Render the figure immediately or schedule a native idle draw.
         """
 
+        # 1 Resolve the session and render the figure
         session = self._get_session(p_figure=p_figure)
         super().draw_figure(p_figure=p_figure, p_idle=p_idle and session is None)
+
+
+        # 2 Account for the completed refresh
         if session is not None:
             session.complete_refresh()
 
@@ -268,7 +279,7 @@ class PlotBackendqtagg(PlotBackend):
         Return whether the calling thread can use Qt's event loop.
         """
 
-        # 1. Use Qt's main-thread identity even before window creation.
+        # 1 Use Qt's main-thread identity even before window creation.
         return QtCore.QThread.isMainThread()
 
 
@@ -285,11 +296,13 @@ class PlotBackendqtagg(PlotBackend):
             Whether to keep the window above others.
         """
 
-        # 1. Restore visibility after Qt changes the window flag.
+        # 1 Resolve the native window
         window = getattr(p_figure.canvas.manager, 'window', None)
         if window is None:
             return
 
+
+        # 2 Change the window flag without losing visibility
         flag = QtCore.Qt.WindowType.WindowStaysOnTopHint
         if bool(window.windowFlags() & flag) != p_enabled:
             window.setWindowFlag(flag, p_enabled)
@@ -327,11 +340,13 @@ class PlotBackendqtagg(PlotBackend):
             Event-loop handle, or None when the toolbar is unavailable.
         """
 
-        # 1. Leave toolbar-free figures independent of the interactive gate.
+        # 1 Skip interactive controls for toolbar-free figures
         toolbar = p_figure.canvas._mlpro_toolbar
         if not isinstance(toolbar, QtWidgets.QToolBar) or not toolbar.isVisible():
             return None
 
+
+        # 2 Connect the stream actions
         controls = _StreamControls(p_toolbar=toolbar)
         p_figure._mlpro_stream_controls = controls
         controls.settings = p_settings
@@ -339,7 +354,8 @@ class PlotBackendqtagg(PlotBackend):
         controls.step.triggered.connect(p_step)
         controls.end.triggered.connect(p_end)
 
-        # 2. Accept arbitrary positive integer step sizes as well as the presets.
+
+        # 3 Configure the editable step-size selector
         selector = QtWidgets.QComboBox(toolbar)
         selector.setObjectName('mlpro-step-size')
         selector.setToolTip('Complete workflow packets per Step Forward')
@@ -363,6 +379,8 @@ class PlotBackendqtagg(PlotBackend):
         controls.selector = selector
         controls.selector_action = toolbar.insertWidget(controls.separators[1], selector)
 
+
+        # 4 Fit the toolbar to its controls
         toolbar.setFixedWidth(toolbar.sizeHint().width())
         return controls
 
@@ -378,7 +396,7 @@ class PlotBackendqtagg(PlotBackend):
             Figure that hosted the workflow controls.
         """
 
-        # 1. Remove only actions contributed by the stream toolbar.
+        # 1 Remove only actions contributed by the stream toolbar.
         controls = p_figure._mlpro_stream_controls
         del p_figure._mlpro_stream_controls
         for action in (controls.toggle, controls.step, controls.end):
@@ -404,11 +422,14 @@ class PlotBackendqtagg(PlotBackend):
         Attach a fixed MLPro toolbar beside the native navigation toolbar.
         """
 
-        # 1. Track the last interacted axes and keep the settings affordance rightmost.
+        # 1 Resolve the native figure window
         canvas = p_figure.canvas
         window = getattr(canvas.manager, 'window', None)
         if not isinstance(window, QtWidgets.QMainWindow):
             return
+
+
+        # 2 Create the figure session and toolbar
         session = _QtFigureSession(p_figure=p_figure)
         window._mlpro_qt_session = session
         toolbar = QtWidgets.QToolBar('MLPro', window)
@@ -439,6 +460,8 @@ class PlotBackendqtagg(PlotBackend):
         toolbar.addAction(session.record_action)
         toolbar.addSeparator()
 
+
+        # 3 Create the plot settings button
         button = QtWidgets.QToolButton(toolbar)
         menu_icon = QtGui.QPixmap(26, 26)
         menu_icon.fill(QtCore.Qt.GlobalColor.transparent)
@@ -456,6 +479,8 @@ class PlotBackendqtagg(PlotBackend):
         toolbar.addWidget(button)
         toolbar.addSeparator()
 
+
+        # 4 Add the documentation link
         with as_file(files(__package__).joinpath('icon_transparent.png')) as icon_path:
             pixmap = QtGui.QPixmap(str(icon_path))
             icon = QtGui.QIcon(pixmap)
@@ -483,6 +508,9 @@ class PlotBackendqtagg(PlotBackend):
         logo_action.setToolTip(documentation.toolTip())
         logo_action.triggered.connect(documentation.trigger)
         toolbar.setFixedWidth(toolbar.sizeHint().width())
+
+
+        # 5 Track settings targets and connect the editor
         canvas._mlpro_settings_ordinals = WeakKeyDictionary()
         canvas._mlpro_settings_next_ordinal = 1
 
@@ -515,12 +543,15 @@ class PlotBackendqtagg(PlotBackend):
         Remove the session's settings button and editor after its last binding ends.
         """
 
-        # 1. Release native controls owned by this plot session.
+        # 1 Release native controls owned by this plot session.
         canvas = p_figure.canvas
         session = self._get_session(p_figure=p_figure)
         if session is not None:
             session.close()
             del session.window._mlpro_qt_session
+
+
+        # 2 Detach toolbar and canvas integration
         toolbar = getattr(canvas, '_mlpro_toolbar', None)
         if toolbar is not None:
             window = toolbar.window()
@@ -534,6 +565,9 @@ class PlotBackendqtagg(PlotBackend):
             window.removeToolBar(spacer_bar)
             spacer_bar.deleteLater()
             del canvas._mlpro_toolbar_spacer
+
+
+        # 3 Close the settings editor
         dialog = getattr(canvas, '_mlpro_settings_dialog', None)
         if dialog is not None:
             dialog.close()
@@ -545,7 +579,7 @@ class PlotBackendqtagg(PlotBackend):
         Leave the shared editor open for surviving settings targets.
         """
 
-        # 1. Binding reconciliation refreshes the editor after the plot is removed.
+        # 1 Binding reconciliation refreshes the editor after the plot is removed.
 
 
 # --------------------------------------------------------------------------------------------------
@@ -554,7 +588,7 @@ class PlotBackendqtagg(PlotBackend):
         Open the modeless editor and select the supplied live settings target.
         """
 
-        # 1. Reuse the editor so one figure has one current target.
+        # 1 Reuse an existing editor when available
         figure = p_plot._figure
         if p_plot not in getattr(figure, '_mlpro_plots', ()):
             return
@@ -564,6 +598,9 @@ class PlotBackendqtagg(PlotBackend):
             canvas._mlpro_refresh_targets(p_plot.get_plot_settings(), True)
             dialog.raise_()
             return
+
+
+        # 2 Build a new modeless editor
         dialog = QtWidgets.QDialog(canvas.manager.window)
         dialog.setAttribute(QtCore.Qt.WidgetAttribute.WA_DeleteOnClose)
         dialog.setAttribute(QtCore.Qt.WidgetAttribute.WA_AlwaysShowToolTips)
@@ -592,6 +629,8 @@ class PlotBackendqtagg(PlotBackend):
         current_plots = {}
         signature = None
 
+
+        # 3 Define target rendering and reconciliation
         def render():
             plot = current_plots.get(targets.currentData())
             if plot is not None:
@@ -643,6 +682,8 @@ class PlotBackendqtagg(PlotBackend):
             canvas._mlpro_settings_dialog = None
             canvas._mlpro_refresh_targets = None
 
+
+        # 4 Connect the editor lifecycle and show it
         draw_connection = canvas.mpl_connect(
             'draw_event', lambda event: refresh() if not event.canvas.is_saving() else None
         )
@@ -663,7 +704,7 @@ class PlotBackendqtagg(PlotBackend):
         value even when there is no corresponding named swatch.
         """
 
-        # 1. Create aligned forms and common field handlers.
+        # 1 Resolve the selected plot and prepare its form
         figure = p_plot._figure
         settings = p_plot.get_plot_settings()
         axes = settings.axes
@@ -672,6 +713,8 @@ class PlotBackendqtagg(PlotBackend):
         column = QtWidgets.QVBoxLayout(panel)
         layout = None
 
+
+        # 2 Define reusable form and field handlers
         def group(p_parent, p_title, p_expanded=False, p_nested=False):
             section = QtWidgets.QWidget(panel)
             box = QtWidgets.QVBoxLayout(section)
@@ -725,6 +768,8 @@ class PlotBackendqtagg(PlotBackend):
                 if any(image is None for cache in caches for _, image in cache.values()):
                     p_status.setText('An image could not be loaded. Check the local path.')
 
+
+        # 3 Define contextual option tooltips
         tooltips = {
             'dark_mode': (
                 'Use a dark canvas and higher-contrast default colors. Explicit colors are '
@@ -847,6 +892,8 @@ class PlotBackendqtagg(PlotBackend):
             'marker_fill_color': 'Choose a filled symbol color. Default uses the semantic color.',
         }
 
+
+        # 4 Build reusable field widgets
         def row(p_name, p_label, p_field):
             label = QtWidgets.QLabel(p_label, panel)
             label.setObjectName(p_name + '_label')
@@ -884,7 +931,9 @@ class PlotBackendqtagg(PlotBackend):
             else:
                 widget = QtWidgets.QLineEdit(panel)
                 if p_value is not None:
-                    text = ', '.join(map(str, p_value)) if isinstance(p_value, tuple) else str(p_value)
+                    text = (
+                        ', '.join(map(str, p_value)) if isinstance(p_value, tuple) else str(p_value)
+                    )
                     widget.setText(text)
 
                 def accept():
@@ -945,7 +994,9 @@ class PlotBackendqtagg(PlotBackend):
             line.addWidget(clear)
 
             def browse_path():
-                selected, _ = QtWidgets.QFileDialog.getOpenFileName(panel, 'Select image', text.text())
+                selected, _ = QtWidgets.QFileDialog.getOpenFileName(
+                    panel, 'Select image', text.text()
+                )
                 if selected:
                     text.setText(selected)
                     p_write(selected)
@@ -961,7 +1012,8 @@ class PlotBackendqtagg(PlotBackend):
         def choices(p_values):
             return [(str(value), value) for value in p_values]
 
-        # 2. Add only forms applicable to the selected binding.
+
+        # 5 Create appearance controls for the selected binding
         owns_axes = figure._mlpro_axes[axes].get_plot_settings() is settings
         owns_figure = figure._mlpro_settings is settings
         layout = group(column, 'Appearance', True)
@@ -976,6 +1028,8 @@ class PlotBackendqtagg(PlotBackend):
             option('show_statusbar', 'Show status bar')
             option('aspect_ratio', 'Aspect Ratio', choices(settings._video_choices['aspect_ratio']))
 
+
+        # 6 Configure refresh and stream pacing
         layout = group(column, 'Refresh and stream pacing', True)
         if owns_figure:
             option('max_fps', 'Maximum FPS (≥0)', p_parse=float)
@@ -989,6 +1043,8 @@ class PlotBackendqtagg(PlotBackend):
             if not controls.exhausted:
                 option('wait_at_end', 'Wait at natural exhaustion')
 
+
+        # 7 Create point style and temporal fading controls
         points = group(column, '2D/3D Data Points')
         from matplotlib.colors import CSS4_COLORS, to_rgba
         from matplotlib.markers import MarkerStyle
@@ -1027,6 +1083,8 @@ class PlotBackendqtagg(PlotBackend):
         option('fading_min_alpha', 'Oldest opacity factor (0–1)', p_parse=float)
         option('fading_curve', 'Age curve', choices(('linear', 'exponential')))
 
+
+        # 8 Configure camera and depth shading
         if owns_axes:
             layout = group(column, '3D Camera and Depth Shading')
             option('view_3d_projection', 'Camera projection',
@@ -1043,6 +1101,8 @@ class PlotBackendqtagg(PlotBackend):
                 option(f'view_3d_auto_rotate_{name}', f'{name.title()} increment',
                        p_parse=float)
 
+
+        # 9 Configure three-dimensional image planes
         if owns_axes:
             planes = group(column, '3D Plane Images')
             for slot, plane in enumerate(settings.view_3d_image_planes):
@@ -1066,6 +1126,8 @@ class PlotBackendqtagg(PlotBackend):
                           lambda value, k=key, write=set_plane: write(value, p_key=k),
                           choices(values) if values else None, parse)
 
+
+        # 10 Configure canvas image layers
         for layer in ('background', 'foreground') if owns_figure else ():
             layout = group(column, f'{layer.title()} Image')
             name = f'{layer}_image'
@@ -1083,6 +1145,8 @@ class PlotBackendqtagg(PlotBackend):
                        choices(settings._foreground_positions))
                 option('foreground_margin', 'Edge margin (0 ≤ value < 0.5)', p_parse=float)
 
+
+        # 11 Configure video recording
         if owns_figure:
             layout = group(column, 'Video Recording')
             option('video_enabled', 'Enable recording')
@@ -1104,6 +1168,8 @@ class PlotBackendqtagg(PlotBackend):
             dimensions.setObjectName('video_capture_size')
             layout.addRow('Capturing resolution', dimensions)
 
+
+        # 12 Publish the form and synchronize recording controls
         column.addStretch()
         p_scroll.setWidget(panel)
         if owns_figure:
@@ -1123,6 +1189,7 @@ class PlotBackendqtagg(PlotBackend):
         pos = window.pos()
         size = window.size()
 
+
         # 2 Get window state
         state_qt = window.windowState()
         if state_qt & QtCore.Qt.WindowState.WindowMinimized:
@@ -1131,6 +1198,7 @@ class PlotBackendqtagg(PlotBackend):
             state = WSMAXIMIZED
         else:
             state = WSNORMAL
+
 
         # 3 Return dictionary compatible with type WindowGeometry
         return {
@@ -1150,6 +1218,7 @@ class PlotBackendqtagg(PlotBackend):
         window.move(p_geometry['xpos'], p_geometry['ypos'])
         window.resize(p_geometry['width'], p_geometry['height'])
 
+
         # 2 Set window state
         state = p_geometry['state']
         if state == WSMINIMIZED:
@@ -1160,8 +1229,6 @@ class PlotBackendqtagg(PlotBackend):
             state_qt = QtCore.Qt.WindowState.WindowNoState
 
         window.setWindowState(state_qt)
-
-
 
 
 
@@ -1181,7 +1248,7 @@ class _QtFigureSession:
 
 # --------------------------------------------------------------------------------------------------
     def __init__(self, p_figure: Figure) -> None:
-        # 1. Bind native controls to the figure's window.
+        # 1 Create the native status bar and metric labels
         self.figure = p_figure
         self.canvas = p_figure.canvas
         self.window = self.canvas.manager.window
@@ -1201,13 +1268,17 @@ class _QtFigureSession:
                 self.statusbar.addWidget(separator)
             label.setToolTip(tooltip)
             self.statusbar.addWidget(label)
+
+
+        # 2 Create the recording action
         self.record_action = QtGui.QAction('Record', self.window)
         self.record_action.setObjectName('mlpro-record-action')
         self.record_action.setCheckable(True)
         self.record_action.triggered.connect(self.toggle_recording)
         self._update_record_action()
 
-        # 2. Start the clock and attach safe window and geometry callbacks.
+
+        # 3 Initialize refresh statistics and session state
         self._refresh_time = None
         self._refresh_intervals = deque(maxlen=25)
         self._refresh_active = True
@@ -1221,6 +1292,9 @@ class _QtFigureSession:
         self._applying_ratio = False
         self.writer = None
         self._capturing = False
+
+
+        # 4 Attach native canvas callbacks
         self._close_id = self.canvas.mpl_connect('close_event', self._close_window)
         self._resize_id = self.canvas.mpl_connect(
             'resize_event', self._canvas_resized
@@ -1238,7 +1312,7 @@ class _QtFigureSession:
             Whether to apply a fixed aspect ratio to the drawable canvas.
         """
 
-        # 1. Keep the existing canvas height when applying a fixed ratio.
+        # 1 Apply status bar visibility
         settings = self.figure._mlpro_settings
         self.window.layout().activate()
         height = self.canvas.height()
@@ -1249,6 +1323,8 @@ class _QtFigureSession:
                 height_delta = bar_height if settings.show_statusbar else -bar_height
                 self.window.setFixedHeight(self.window.height() + height_delta)
 
+
+        # 2 Apply fixed framing without changing canvas height
         if p_resize and self.writer is None and settings.aspect_ratio != 'Individual':
             width_ratio, height_ratio = map(int, settings.aspect_ratio.split(':'))
             width = max(1, round(height * width_ratio / height_ratio))
@@ -1259,6 +1335,8 @@ class _QtFigureSession:
             finally:
                 self._applying_ratio = False
 
+
+        # 3 Synchronize recording controls
         self._window_size = self.window.size()
         self.record_action.setEnabled(settings.video_enabled or self.writer is not None)
         self.refresh_recording_form()
@@ -1319,6 +1397,7 @@ class _QtFigureSession:
             Whether to also reset the processed instance counter.
         """
 
+        # 1 Reset counters and rolling frame statistics
         self.updates = 0
         self.frames = 0
         if p_reset_instances:
@@ -1327,6 +1406,8 @@ class _QtFigureSession:
         self._refresh_intervals.clear()
         self._refresh_fps = 0.0
 
+
+        # 2 Publish the reset metrics when visible
         if self.figure._mlpro_settings.show_statusbar:
             self.update_status()
 
@@ -1337,7 +1418,7 @@ class _QtFigureSession:
         Show the figure's current metrics without affecting the plot canvas.
         """
 
-        # 1. Publish the current metric snapshot.
+        # 1 Publish the current metric snapshot.
         if self._instance_widgets:
             self._instance_widgets[0].setText(f'Instances: {self.instances}')
         fps = self._refresh_fps
@@ -1364,7 +1445,7 @@ class _QtFigureSession:
             Output width and height in encoder pixels.
         """
 
-        # 1. Resolve the fixed preset for the selected aspect ratio.
+        # 1 Resolve the fixed preset for the selected aspect ratio.
         settings = self.figure._mlpro_settings
         height = settings.video_height if p_height is None else p_height
         ratio = settings.aspect_ratio
@@ -1386,7 +1467,7 @@ class _QtFigureSession:
         Refresh resolved output dimensions and active recording locks in the live editor.
         """
 
-        # 1. Leave an absent or axes-only form alone.
+        # 1 Skip absent or axes-only forms
         dialog = getattr(self.canvas, '_mlpro_settings_dialog', None)
         if dialog is None:
             return
@@ -1395,7 +1476,8 @@ class _QtFigureSession:
         if form is None or form.findChild(QtWidgets.QComboBox, 'video_height') is None:
             return
 
-        # 2. Reconcile choices without reconstructing the editor.
+
+        # 2 Reconcile the available recording resolutions
         settings = self.figure._mlpro_settings
         if settings is None:
             return
@@ -1416,6 +1498,8 @@ class _QtFigureSession:
                         resolution.addItem(f'{width} × {height} ({name})', height)
             resolution.setCurrentIndex(max(0, resolution.findData(settings.video_height)))
 
+
+        # 3 Update dimensions and format-specific controls
         width, height = self._frame_size()
         form.findChild(QtWidgets.QLineEdit, 'video_capture_size').setText(f'{width} × {height} px')
         visible = settings.video_format == 'MP4'
@@ -1434,7 +1518,7 @@ class _QtFigureSession:
             Whether a writer is active.
         """
 
-        # 1. Draw a red recording dot or stop square on the native toolbar action.
+        # 1 Draw a red recording dot or stop square on the native toolbar action.
         icon = QtGui.QPixmap(20, 20)
         icon.fill(QtCore.Qt.GlobalColor.transparent)
         painter = QtGui.QPainter(icon)
@@ -1460,11 +1544,14 @@ class _QtFigureSession:
         Start recording after file selection, or finish the active recording.
         """
 
-        # 1. Stop immediately when the action already owns a writer.
+        # 1 Finish an existing recording before starting another
         if self.writer is not None:
             self.figure._mlpro_host._draw_pending_plot(p_service_events=False)
             self.stop()
             return
+
+
+        # 2 Select the recording output file
         self._update_record_action()
         settings = self.figure._mlpro_settings
         if not settings.video_enabled:
@@ -1479,7 +1566,8 @@ class _QtFigureSession:
         if target.suffix.lower() != f'.{extension}':
             target = target.with_name(f'{target.name}.{extension}')
 
-        # 2. Preflight the native writer and stage output in the selected directory.
+
+        # 3 Preflight the writer and stage the output
         from matplotlib.animation import FFMpegWriter, PillowWriter
 
         temporary = None
@@ -1529,7 +1617,8 @@ class _QtFigureSession:
             self._show_recording_error(p_error=error)
             return
 
-        # 3. Freeze the drawable geometry and the recording choices.
+
+        # 4 Freeze geometry and recording choices
         self.writer = writer
         self._temporary = temporary
         self._target = target
@@ -1554,10 +1643,12 @@ class _QtFigureSession:
             Native setup or frame submission operation.
         """
 
-        # 1. Use a non-window canvas while the writer applies its aligned size.
+        # 1 Import the non-window rendering backend
         from matplotlib import rc_context
         from matplotlib.backends.backend_agg import FigureCanvasAgg
 
+
+        # 2 Preserve the live figure and switch to the export canvas
         figure = self.figure
         original_size = figure.get_size_inches()
         was_stale = figure.stale
@@ -1580,9 +1671,12 @@ class _QtFigureSession:
         Count and optionally capture one completed on-screen refresh.
         """
 
-        # 1. Ignore rendering initiated by the writer or another export.
+        # 1 Ignore writer and export rendering
         if self._capturing or self.canvas.is_saving():
             return
+
+
+        # 2 Count the refresh and capture a frame when recording
         self.frames += 1
         if self.writer is not None and self._refresh_active:
             try:
@@ -1592,6 +1686,7 @@ class _QtFigureSession:
                 self.stop(p_error=error)
 
 
+        # 3 Update the rolling frame rate
         if self._refresh_active:
             completed = monotonic()
             if self._refresh_time is not None:
@@ -1602,6 +1697,7 @@ class _QtFigureSession:
             self._refresh_time = completed
 
 
+        # 4 Publish the metrics when visible
         if self.figure._mlpro_settings.show_statusbar:
             self.update_status()
 
@@ -1617,11 +1713,14 @@ class _QtFigureSession:
             Whether the workflow is currently admitting work.
         """
 
+        # 1 Reset the sampling window when refresh activity changes
         if p_active != self._refresh_active:
             self._refresh_active = p_active
             self._refresh_time = None
             self._refresh_intervals.clear()
 
+
+        # 2 Synchronize the settings lock with playback
         if p_active != self._settings_locked_by_play:
             self._settings_locked_by_play = p_active
             self._sync_settings_lock()
@@ -1649,7 +1748,7 @@ class _QtFigureSession:
             Failure from frame capture, if any.
         """
 
-        # 1. Clear the session before finalizing so callbacks cannot submit new frames.
+        # 1 Detach the writer and restore the live geometry
         writer = self.writer
         if writer is None:
             return
@@ -1662,7 +1761,8 @@ class _QtFigureSession:
         self._update_record_action()
         self.refresh_recording_form()
 
-        # 2. Publish complete, nonempty files only.
+
+        # 2 Finalize and publish complete recordings only
         try:
             writer.finish()
             if p_error is None and self._captured:
@@ -1687,7 +1787,7 @@ class _QtFigureSession:
             Recording failure.
         """
 
-        # 1. Use a non-blocking native notification.
+        # 1 Use a non-blocking native notification.
         message = QtWidgets.QMessageBox(self.window)
         message.setAttribute(QtCore.Qt.WidgetAttribute.WA_DeleteOnClose)
         message.setIcon(QtWidgets.QMessageBox.Icon.Warning)
@@ -1707,11 +1807,14 @@ class _QtFigureSession:
             Native Matplotlib close event.
         """
 
-        # 1. Do not service a second round of GUI events during window closure.
+        # 1 Finalize pending recording without reentering the GUI loop
         host = getattr(self.figure, '_mlpro_host', None)
         if host is not None and self.writer is not None:
             host._draw_pending_plot(p_service_events=False)
             self.stop()
+
+
+        # 2 End the associated stream session
         controls = getattr(self.figure, '_mlpro_stream_controls', None)
         if controls is not None and host is not None:
             host.end()
@@ -1723,7 +1826,7 @@ class _QtFigureSession:
         Release this figure's session when its final plot binding is removed.
         """
 
-        # 1. Finish recording and detach all session-specific callbacks and controls.
+        # 1 Finish recording and detach all session-specific callbacks and controls.
         self.stop()
         self.canvas.mpl_disconnect(self._close_id)
         self.canvas.mpl_disconnect(self._resize_id)
@@ -1757,7 +1860,7 @@ class _StreamControls:
 
 # --------------------------------------------------------------------------------------------------
     def __init__(self, p_toolbar: QtWidgets.QToolBar) -> None:
-        # 1. Reuse Qt's event loop and native media actions.
+        # 1 Initialize the event loop and native icon factory
         self._loop = QtCore.QEventLoop()
         self.exhausted = False
         self.running = False
@@ -1770,6 +1873,8 @@ class _StreamControls:
                 painter.fillRect(pixmap.rect(), p_toolbar.palette().buttonText().color())
             return QtGui.QIcon(pixmap)
 
+
+        # 2 Create and insert the native media actions
         record = next(action for action in p_toolbar.actions()
                       if action.objectName() == 'mlpro-record-action')
         self.toggle = QtGui.QAction(palette_icon(icon.SP_MediaPlay), 'Play', p_toolbar)
@@ -1802,7 +1907,7 @@ class _StreamControls:
             Whether End has been requested.
         """
 
-        # 1. Keep End available during natural exhaustion inspection.
+        # 1 Keep End available during natural exhaustion inspection.
         self.running = p_running and not (self.exhausted or p_ended)
         action = 'Pause' if self.running else 'Play'
         self.toggle.setIcon(self._pause_icon if self.running else self._play_icon)
@@ -1820,7 +1925,7 @@ class _StreamControls:
         Service Qt events until a workflow action changes admission.
         """
 
-        # 1. Keep the original processing stack suspended.
+        # 1 Keep the original processing stack suspended.
         self._loop.exec()
 
 
@@ -1830,5 +1935,5 @@ class _StreamControls:
         Return control to the suspended workflow caller.
         """
 
-        # 1. Quit the active wait after the caller has changed its state.
+        # 1 Quit the active wait after the caller has changed its state.
         self._loop.quit()
