@@ -1376,15 +1376,24 @@ class _QtFigureSession:
         layout.setSpacing(4)
         name = QtWidgets.QLabel(p_name + ':', widget)
         value = QtWidgets.QLabel(widget)
-        value.setAlignment(QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter)
+        value.setAlignment(QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignVCenter)
         font_metrics = value.fontMetrics()
         digit_width = max(font_metrics.horizontalAdvance(str(digit)) for digit in range(10))
-        value.setFixedWidth(p_digits * digit_width)
+        # Reserve a common field width while keeping each value next to its name.
+        field_width = max(
+            name.fontMetrics().horizontalAdvance('Instances:') + 4 + 10 * digit_width,
+            name.fontMetrics().horizontalAdvance('Artists:') + 4 + 14 * digit_width
+            + font_metrics.horizontalAdvance('/'),
+            name.sizeHint().width() + 4 + (
+                (p_digits - 1) * digit_width + font_metrics.horizontalAdvance('/')
+                if p_name == 'Artists' else p_digits * digit_width
+            ),
+        )
         for element in (widget, name, value):
             element.setToolTip(p_tooltip)
         layout.addWidget(name)
-        layout.addWidget(value)
-        widget.setFixedWidth(layout.sizeHint().width())
+        layout.addWidget(value, 1)
+        widget.setFixedWidth(field_width)
         return value
 
 
