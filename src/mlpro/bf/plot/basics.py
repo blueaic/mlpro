@@ -1415,25 +1415,25 @@ class Plottable:
 
 
         # 3 Advance each axes once and render in the established draw/flush order.
-        # for axes, owner in figure._mlpro_axes.items():
-        #     axes_settings = owner.get_plot_settings()
-        #     if (
-        #         axes_settings.view_3d_depthshade is not None
-        #         or axes_settings.view_3d_depthshade_minalpha is not None
-        #     ):
-        #         owner._apply_depthshade(
-        #             p_axes=axes, p_value=axes_settings.view_3d_depthshade,
-        #             p_floor=axes_settings.view_3d_depthshade_minalpha,
-        #         )
+        for axes, owner in figure._mlpro_axes.items():
+            axes_settings = owner.get_plot_settings()
+            if (
+                axes_settings.view_3d_depthshade is not None
+                or axes_settings.view_3d_depthshade_minalpha is not None
+            ):
+                owner._apply_depthshade(
+                    p_axes=axes, p_value=axes_settings.view_3d_depthshade,
+                    p_floor=axes_settings.view_3d_depthshade_minalpha,
+                )
 
-        #     if axes.name == '3d' and axes_settings.view_3d_auto_rotate:
-        #         azim = axes_settings.view_3d_auto_rotate_azim
-        #         elev = axes_settings.view_3d_auto_rotate_elev
-        #         roll = axes_settings.view_3d_auto_rotate_roll
-        #         if azim or elev or roll:
-        #             axes.view_init(
-        #                 azim=axes.azim + azim, elev=axes.elev + elev, roll=axes.roll + roll
-        #             )
+            if axes.name == '3d' and axes_settings.view_3d_auto_rotate:
+                azim = axes_settings.view_3d_auto_rotate_azim
+                elev = axes_settings.view_3d_auto_rotate_elev
+                roll = axes_settings.view_3d_auto_rotate_roll
+                if azim or elev or roll:
+                    axes.view_init(
+                        azim=axes.azim + azim, elev=axes.elev + elev, roll=axes.roll + roll
+                    )
 
 
         # 4 Refresh
@@ -1449,14 +1449,15 @@ class Plottable:
         Matplotlib.
         """
 
-        # 1. Respect hidden legends, including those created directly by custom plot methods.
+        # 1 Respect hidden legends, including those created directly by custom plot methods.
         for axes, owner in self._figure._mlpro_axes.items():
             if not owner.get_plot_settings().show_legend:
                 legend = axes.get_legend()
                 if legend is not None and legend.get_visible():
                     legend.set_visible(False)
 
-        # 2. Record the start of the automatic draw before rendering and servicing events.
+
+        # 2 Record the start of the automatic draw before rendering and servicing events.
         self._figure._mlpro_last_draw = monotonic()
         self._draw_figure(p_figure=self._figure)
         self._service_plot_events()
