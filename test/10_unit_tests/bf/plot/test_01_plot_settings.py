@@ -13,10 +13,11 @@
 # -- 2026-12-10  1.2.0     DA       Verify fixed framing, toolbar placement and five status metrics
 # -- 2026-12-15  1.3.0     DA       Verify waiting FPS pacing and remove IPS validation
 # --                                - Verify integer FPS validation
+# -- 2026-12-15  1.3.1     DA       Verify native 3D axis drawing transitions
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 1.3.0 (2026-12-15)
+Ver. 1.3.1 (2026-12-15)
 
 Verify native plotting and settings without a stream workflow.
 """
@@ -299,6 +300,30 @@ def test_axes_and_grids_after_draw(
         assert axes.xaxis.get_label_position() == 'lower'
     else:
         assert axes.xaxis.get_tick_params()['top'] and not axes.spines['top'].get_visible()
+    # 4. Exercise both transitions into and out of the native 3D fast path.
+    if p_view == '3D':
+        axis_calls = []
+        native_draw = axes.xaxis.draw
+
+        def track_axis(p_renderer):
+            axis_calls.append(True)
+            native_draw(p_renderer)
+
+        monkeypatch.setattr(axes.xaxis, 'draw', track_axis)
+        for show_axes, show_grids in (
+            (False, False), (False, True), (False, False), (True, False), (True, True)
+        ):
+            plot._edit_plot_option(p_name='show_axes', p_value=show_axes)
+            plot._edit_plot_option(p_name='show_grids', p_value=show_grids)
+            axis_calls.clear()
+            calls.clear()
+            figure.canvas.draw()
+            assert bool(axis_calls) is (show_axes or show_grids)
+            assert bool(calls) is show_grids
+            assert axes.xaxis.get_ticks_position() == ('upper' if show_axes else 'none')
+            assert axes.xaxis.get_label_position() == ('lower' if show_axes else 'none')
+            assert settings.axes is axes and artist.axes is axes and len(axes.lines) == 1
+
     plot.remove_plot(p_refresh=False)
     assert axes in figure.axes and artist.axes is axes
     report_summary(
