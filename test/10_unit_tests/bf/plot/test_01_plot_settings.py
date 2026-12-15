@@ -15,10 +15,11 @@
 # --                                - Verify integer FPS validation
 # -- 2026-12-15  1.3.1     DA       Verify native 3D axis drawing transitions
 # -- 2026-12-15  1.3.2     DA       Cover repeated Point plot initialization
+# -- 2026-12-15  1.3.3     DA       Verify Point position artist reuse
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 1.3.2 (2026-12-15)
+Ver. 1.3.3 (2026-12-15)
 
 Verify native plotting and settings without a stream workflow.
 """
@@ -1346,12 +1347,24 @@ def test_point_repeated_plot_initialization(qt_plot, p_view, p_class):
         point.init_plot(p_figure=figure, p_plot_settings=settings)
         point.update_plot()
         artist_count = len(axes.get_children())
-        for _ in range(3):
+        for index in range(3):
             previous = point._plot_pos
             point.init_plot(p_figure=figure, p_plot_settings=settings)
             assert point._plot_pos is previous
+
+            coords = [0.2 + index, 0.3 + index, 0.4 + index]
+            point.value = coords if p_view == '3D' else coords[:2]
+            point.marker = 'x'
+            point.color = 'green'
             point.update_plot()
+
+            assert point._plot_pos is previous
             assert len(axes.get_children()) == artist_count
+            actual = previous.get_data_3d() if p_view == '3D' else previous.get_data()
+            assert tuple(float(axis[0]) for axis in actual) == pytest.approx(point.value)
+            assert previous.get_marker() == 'x'
+            if p_class == 'Point':
+                assert previous.get_color() == 'green'
 
         point.remove_plot(p_refresh=False)
         assert set(axes.lines).issubset(baseline)
