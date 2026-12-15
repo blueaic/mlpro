@@ -113,10 +113,11 @@
 # -- 2026-12-14  3.10.0    DA       Class Instance: new parent DataPoint
 # --                                - Delegate plot metrics and recording to the backend
 # --                                - Reset metrics at scenario start and after view changes
+# -- 2026-12-15  3.11.0    DA       Refine source formatting of StreamTask plot methods
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 3.10.0 (2026-12-14)
+Ver. 3.11.0 (2026-12-15)
 
 This module provides classes for standardized data stream processing.
 
@@ -1425,12 +1426,15 @@ class StreamTask(Task):
 # --------------------------------------------------------------------------------------------------
     def init_plot(self, p_figure: Figure = None, p_plot_settings: PlotSettings = None):
 
+        # 1 Check whether visualization is enabled
         try:
             if (not self.C_PLOT_ACTIVE) or (not self._visualize):
                 return
         except:
             return
 
+
+        # 2 Initialize the task plot
         Task.init_plot(self, p_figure=p_figure, p_plot_settings=p_plot_settings)
 
 
@@ -1441,8 +1445,11 @@ class StreamTask(Task):
         details.
         """
 
+        # 1 Initialize the native 2D view
         Task._init_plot_2d(self, p_figure=p_figure, p_settings=p_settings)
 
+
+        # 2 Initialize retained coordinates and limits
         self._plot_2d_plot = None
         self._plot_feature_ids = []
         self._plot_inst_ids = []
@@ -1456,6 +1463,8 @@ class StreamTask(Task):
         self._update_ax_limits = False
         self._recalc_ax_limits = False
 
+
+        # 3 Configure native axes margins
         p_settings.axes.margins(x=0, y=0)
 
 
@@ -1466,8 +1475,11 @@ class StreamTask(Task):
         details.
         """
 
+        # 1 Initialize the native 3D view
         Task._init_plot_3d(self, p_figure=p_figure, p_settings=p_settings)
 
+
+        # 2 Initialize retained coordinates and limits
         self._plot_3d_plot = None
         self._plot_feature_ids = []
         self._plot_inst_ids = []
@@ -1492,11 +1504,14 @@ class StreamTask(Task):
         details.
         """
 
+        # 1 Initialize the native ND view and axis labels
         Task._init_plot_nd(self, p_figure=p_figure, p_settings=p_settings)
 
         p_settings.axes.set_xlabel(self.C_PLOT_ND_XLABEL_TIME)
         p_settings.axes.set_ylabel(self.C_PLOT_ND_YLABEL)
 
+
+        # 2 Initialize retained feature histories and limits
         self._plot_inst_ids = []
         self._plot_nd_xdata = []
         self._plot_nd_plots = None
@@ -1510,7 +1525,7 @@ class StreamTask(Task):
 # --------------------------------------------------------------------------------------------------
     def _finalize_plot_view(self, p_inst_ref: Instance):
 
-        # Determine the number of numeric(!) dimensions of the feature space
+        # 1 Determine the number of numeric feature dimensions
         num_dim = 0
         for dim in p_inst_ref.get_feature_data().get_related_set().get_dims():
             if dim.get_base_set() in [
@@ -1523,6 +1538,8 @@ class StreamTask(Task):
         if num_dim == 0:
             raise Error('The stream does not provide numeric data')
 
+
+        # 2 Select a supported view matching the data
         if num_dim == 2:
             view_new = PlotSettings.C_VIEW_2D
         elif num_dim == 3:
@@ -1537,7 +1554,8 @@ class StreamTask(Task):
         if view_new == view_current:
             return
 
-        # Keep explicit axes and any axes still carrying plotted data.
+
+        # 3 Preserve explicit axes and existing plot data
         settings = self._plot_settings
         figure = self._figure
         axes = settings.axes
@@ -1552,7 +1570,8 @@ class StreamTask(Task):
         if any(bound_settings is not settings for _, bound_settings in bindings):
             return
 
-        # Change the shared view in place before the first data artists are created.
+
+        # 4 Reinitialize shared bindings before creating data artists
         for plot, _ in bindings:
             plot._unbind_plot_settings(p_rebind=True)
             plot._plot_initialized = False
@@ -1577,11 +1596,13 @@ class StreamTask(Task):
             Further optional plot parameters.
         """
 
-        # 1. Resolve the same plot input for direct calls and workflow callbacks.
+        # 1 Resolve the input packet
         packet = self._get_data_plot_packet(p_instances=p_instances)
         if packet is None:
             return
 
+
+        # 2 Dispatch the resolved packet for plotting
         StreamTask._update_data_plot(self, p_packet=packet, **p_kwargs)
 
 
@@ -1591,7 +1612,7 @@ class StreamTask(Task):
         instances, first = p_packet
 
 
-        # 1. Finalize the default view from the first ordinary instance.
+        # 1 Initialize the plot and finalize its view
         if not self._plot_initialized:
             self.init_plot()
             if not self._plot_initialized:
@@ -1606,7 +1627,7 @@ class StreamTask(Task):
             self._plot_view_finalized = True
 
 
-        # 2. Forward ordinary and empty packets through the established plot call.
+        # 2 Forward the packet to the generic plot update
         Plottable.update_plot(self, p_instances=instances, **p_kwargs)
 
 
@@ -1626,7 +1647,7 @@ class StreamTask(Task):
             Packet and first entry for data plotting, or None when no data plot applies.
         """
 
-        # 1. Keep headless calls independent of plot data and shared-state lookups.
+        # 1 Resolve plot input only when visualization is active
         if not self.C_PLOT_ACTIVE or not getattr(self, '_visualize', False):
             return None
 
@@ -1634,7 +1655,7 @@ class StreamTask(Task):
             p_instances = self.get_so().get_instances(p_task_ids=[self.get_tid()])
 
 
-        # 2. Route exhaustion to a final redraw without feeding controls into data plotting.
+        # 2 Handle control packets without plotting them
         first = next(iter(p_instances.values()), None)
         if first is not None and isinstance(first[1], InstanceControl):
             if isinstance(first[1], InstanceEOS):
@@ -1654,7 +1675,7 @@ class StreamTask(Task):
         Return the explicit stream marker color or the current theme's default.
         """
 
-        # 1. Keep explicit task colors independent of theme.
+        # 1 Keep explicit task colors independent of theme.
         if self.color is not None:
             return self.color
         axes_owner = self._figure._mlpro_axes[self._plot_settings.axes]
@@ -1672,7 +1693,7 @@ class StreamTask(Task):
             Changed live option.
         """
 
-        # 1. Update existing data artists without changing their capabilities.
+        # 1 Update existing data artists without changing their capabilities.
         settings = self._plot_settings
         if p_name == 'plot_horizon' and settings.view == PlotSettings.C_VIEW_ND:
             self._apply_nd_horizon()
@@ -1698,7 +1719,7 @@ class StreamTask(Task):
             Persistent native 2D or 3D scatter artist.
         """
 
-        # 1. Reuse unchanged style while coordinate data is advancing.
+        # 1 Reuse unchanged marker style while coordinates advance
         from matplotlib.colors import to_rgba
 
         settings = self._plot_settings
@@ -1716,7 +1737,8 @@ class StreamTask(Task):
         if style == previous:
             return
 
-        # Set geometry and base colors only when the static style changes.
+
+        # 2 Update marker geometry and base colors when the static style changes
         if previous is None or static_style != previous[0]:
             from matplotlib import rcParams
             from matplotlib.markers import MarkerStyle
@@ -1735,7 +1757,8 @@ class StreamTask(Task):
 
         edge, face, filled = p_artist._mlpro_scatter_colors
 
-        # 2. Multiply point opacity by retained age only when fading is enabled.
+
+        # 3 Calculate age-dependent opacity when fading is enabled
         if fading is not None and fading[0] > 1:
             import numpy as np
 
@@ -1752,6 +1775,9 @@ class StreamTask(Task):
                 return rgba
 
             edge, face = faded(edge), faded(face)
+
+
+        # 4 Apply the colors and remember the resulting style
         p_artist.set_facecolors(face if filled else edge)
         p_artist.set_edgecolors(edge if filled else 'face')
         p_artist._mlpro_scatter_style = style
@@ -1763,7 +1789,7 @@ class StreamTask(Task):
         Apply the configured ND interval within the already retained data.
         """
 
-        # 1. Determine the first and last visible timestamps.
+        # 1 Determine the first and last visible timestamps.
         if not self._plot_nd_xdata:
             return
 
@@ -1775,7 +1801,8 @@ class StreamTask(Task):
             x_min = x_min.total_seconds()
             x_max = x_max.total_seconds()
 
-        # 2. Preserve finite native limits for a single timestamp.
+
+        # 2 Preserve finite native limits for a single timestamp.
         if x_min != x_max:
             self._plot_settings.axes.set_xlim(x_min, x_max)
 
@@ -1801,11 +1828,12 @@ class StreamTask(Task):
             True, if changes on the plot require a refresh of the figure. False otherwise.
         """
 
-        # 1 Check: something to do?
+        # 1 Skip empty packets
         if len(p_instances) == 0:
             return False
 
-        # 2 Determine the feature ids to be plotted
+
+        # 2 Determine numeric feature indices
         if not self._plot_feature_ids:
             inst_ref = next(iter(p_instances.values()))[1]
             feature_data = inst_ref.get_feature_data()
@@ -1821,7 +1849,8 @@ class StreamTask(Task):
             if len(self._plot_feature_ids) < 2:
                 raise Error('Data stream does not provide two numeric features')
 
-        # 3 Update plot data
+
+        # 3 Update retained coordinates and track axis limits
         for inst_id, (inst_type, inst) in p_instances.items():
             feature_data = inst.get_feature_data()
             feature_values = feature_data.get_values()
@@ -1876,7 +1905,8 @@ class StreamTask(Task):
                         self._update_ax_limits = True
                         self._recalc_ax_limits = True
 
-        # 4 If buffer size is limited, remove obsolete data
+
+        # 4 Trim the retained history to the data horizon
         if p_settings.data_horizon > 0:
             num_del = max(0, len(self._plot_inst_ids) - p_settings.data_horizon)
             if num_del > 0:
@@ -1884,19 +1914,24 @@ class StreamTask(Task):
                 self._plot_2d_xdata = self._plot_2d_xdata[num_del:]
                 self._plot_2d_ydata = self._plot_2d_ydata[num_del:]
 
-        # 5. Update coordinates and style on the existing scatter.
+
+        # 5 Create the scatter artist when needed
         if self._plot_2d_plot is None:
             inst_ref = next(iter(p_instances.values()))[1]
             feature_dim = inst_ref.get_feature_data().get_related_set().get_dims()
             p_settings.axes.set_xlabel(feature_dim[0].get_name_short())
             p_settings.axes.set_ylabel(feature_dim[1].get_name_short())
             self._plot_2d_plot = p_settings.axes.scatter([], [], zorder=2)
+
+
+        # 6 Submit retained coordinates and apply marker style
         import numpy as np
 
         self._plot_2d_plot.set_offsets(np.column_stack((self._plot_2d_xdata, self._plot_2d_ydata)))
         self._style_stream_markers(p_artist=self._plot_2d_plot)
 
-        # 6 Update of ax limits
+
+        # 7 Update axis limits when necessary
         if self._update_ax_limits and self._plot_inst_ids:
             if self._recalc_ax_limits:
                 self._plot_2d_xmin = min(self._plot_2d_xdata)
@@ -1933,11 +1968,12 @@ class StreamTask(Task):
             True, if changes on the plot require a refresh of the figure. False otherwise.
         """
 
-        # 1 Check: something to do?
+        # 1 Skip empty packets
         if len(p_instances) == 0:
             return False
 
-        # 2 Determine the feature ids to be plotted
+
+        # 2 Determine numeric feature indices
         if not self._plot_feature_ids:
             inst_ref = next(iter(p_instances.values()))[1]
             feature_data = inst_ref.get_feature_data()
@@ -1953,7 +1989,8 @@ class StreamTask(Task):
             if len(self._plot_feature_ids) < 3:
                 raise Error('Data stream does not provide three numeric features')
 
-        # 3 Update plot data
+
+        # 3 Update retained coordinates and track axis limits
         for inst_id, (inst_type, inst) in p_instances.items():
             feature_data = inst.get_feature_data()
             feature_values = feature_data.get_values()
@@ -2024,7 +2061,8 @@ class StreamTask(Task):
                         self._update_ax_limits = True
                         self._recalc_ax_limits = True
 
-        # 4 If buffer size is limited, remove obsolete data
+
+        # 4 Trim the retained history to the data horizon
         if p_settings.data_horizon > 0:
             num_del = max(0, len(self._plot_inst_ids) - p_settings.data_horizon)
             if num_del > 0:
@@ -2033,7 +2071,8 @@ class StreamTask(Task):
                 self._plot_3d_ydata = self._plot_3d_ydata[num_del:]
                 self._plot_3d_zdata = self._plot_3d_zdata[num_del:]
 
-        # 5. Create one scatter and update retained coordinates through the native API.
+
+        # 5 Create the native 3D scatter artist when needed
         if self._plot_3d_plot is None:
             from matplotlib import rcParams
 
@@ -2049,13 +2088,17 @@ class StreamTask(Task):
                 p_axes=p_settings.axes, p_value=owner.view_3d_depthshade,
                 p_floor=owner.view_3d_depthshade_minalpha,
             )
+
+
+        # 6 Submit retained coordinates and apply marker style
         import numpy as np
 
         self._plot_3d_plot.set_offsets(np.column_stack((self._plot_3d_xdata, self._plot_3d_ydata)))
         self._plot_3d_plot.set_3d_properties(self._plot_3d_zdata, 'z')
         self._style_stream_markers(p_artist=self._plot_3d_plot)
 
-        # 6. Keep the current limits when all observations have been removed.
+
+        # 7 Update axis limits when retained observations remain
         if self._update_ax_limits and self._plot_inst_ids:
             if self._recalc_ax_limits:
                 self._plot_3d_xmin = min(self._plot_3d_xdata)
@@ -2095,15 +2138,16 @@ class StreamTask(Task):
             True, if changes on the plot require a refresh of the figure. False otherwise.
         """
 
-        # 1 Check: something to do?
+        # 1 Skip empty packets
         if not p_instances:
             return False
 
-        # 2 Late initialization of plot object
+
+        # 2 Initialize feature lines and the legend on demand
         if self._plot_nd_plots is None:
             inst_ref = next(iter(p_instances.values()))[1]
 
-            # 2.1 Add plot for each feature
+            # Create a line for each numeric feature
             feature_space = inst_ref.get_feature_data().get_related_set()
             self._plot_nd_plots = []
             self._plot_nd_feature_indices = []
@@ -2128,7 +2172,8 @@ class StreamTask(Task):
             )
             self._figure._mlpro_axes[p_settings.axes]._apply_axes_settings(p_name='dark_mode')
 
-        # 3 Update plot data
+
+        # 3 Update retained timestamps and feature histories
         for inst_id, (inst_type, inst) in sorted(p_instances.items()):
             if inst_type == InstTypeNew:
                 self._plot_inst_ids.append(inst_id)
@@ -2162,7 +2207,8 @@ class StreamTask(Task):
                     history.pop(index)
                 self._update_ax_limits = self._recalc_ax_limits = True
 
-        # 4. Trim histories in place. Rescan bounds only when a removed value held an extreme.
+
+        # 4 Trim histories and invalidate removed extrema
         if p_settings.data_horizon > 0:
             num_del = len(self._plot_nd_xdata) - p_settings.data_horizon
             if num_del > 0:
@@ -2177,11 +2223,13 @@ class StreamTask(Task):
                     del history[:num_del]
                 self._update_ax_limits |= self._recalc_ax_limits
 
-        # 5. Submit the same timestamp history and the matching values to each native line.
+
+        # 5 Submit retained data to each native feature line
         for history, artist in self._plot_nd_plots:
             artist.set_data(self._plot_nd_xdata, history)
 
-        # 6 Update axes limits
+
+        # 6 Update visible time range and feature limits
         self._apply_nd_horizon()
 
         if self._update_ax_limits:
@@ -2209,7 +2257,7 @@ class StreamTask(Task):
         Remove the marker artist owned by this task.
         """
 
-        # 1. Leave other marker artists on the shared axes.
+        # 1 Leave other marker artists on the shared axes.
         if self._plot_2d_plot is not None:
             self._plot_2d_plot.remove()
             self._plot_2d_plot = None
@@ -2221,7 +2269,7 @@ class StreamTask(Task):
         Remove this task's native 3D marker artist.
         """
 
-        # 1. Leave all other artists and the camera on the shared axes.
+        # 1 Leave all other artists and the camera on the shared axes.
         if self._plot_3d_plot is not None:
             self._plot_3d_plot.remove()
             self._plot_3d_plot = None
@@ -2233,7 +2281,7 @@ class StreamTask(Task):
         Remove this task's feature history lines.
         """
 
-        # 1. Remove only the lines created by this task.
+        # 1 Remove only the lines created by this task.
         if self._plot_nd_plots is not None:
             for _, artist in self._plot_nd_plots:
                 artist.remove()
