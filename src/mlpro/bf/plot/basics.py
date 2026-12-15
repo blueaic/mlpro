@@ -245,7 +245,7 @@ class PlotSettings(KWArgs):
     p_marker_edge_color, p_marker_fill_color : color or None, optional
         Native edge and fill colors. None uses the semantic color.
     p_show_statusbar : bool, optional
-        Show instances, plot updates, refreshes, and rolling FPS if supported. Default True.
+        Show instances, plot updates, artist counts, refreshes, and rolling FPS if supported. Default True.
     p_aspect_ratio : str, optional
         Drawable canvas framing. Defaults to 'Individual'.
     p_video_enabled : bool, optional
