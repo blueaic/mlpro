@@ -1401,12 +1401,12 @@ class Plottable:
 
 
         # 2 Check demand and the ceiling for this figure before changing its camera.
-        figure = self._figure
         if settings._plot_step_counter != 0 or not settings._refresh_required:
             if self._plot_backend.on_gui_thread():
                 self._service_plot_events()
             return
 
+        figure = self._figure
         ceiling = figure._mlpro_settings.max_fps
         if ceiling and figure._mlpro_last_draw is not None:
             if monotonic() < figure._mlpro_last_draw + 1 / ceiling:
