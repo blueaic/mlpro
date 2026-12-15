@@ -8,7 +8,7 @@
 # -- 2026-12-14  1.0.0     DA       Creation of DataPoint and DataSet
 # --                                - Support indexed access to data points
 # --                                - Make DataPoint a regular base class
-# -- 2026-12-15  1.1.0     DA/SNY   Add abstract data export interface
+# -- 2026-12-15  1.1.0     DA/SNY   Add abstract data export interface with explicit file target
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -22,7 +22,8 @@ This module provides elementary data structures and a data export interface for 
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
-from typing import Any
+from os import PathLike
+from typing import Any, IO
 
 
 
@@ -150,18 +151,24 @@ class DataExporter (ABC):
     """
     Define an abstract interface for exporting data.
 
-    Concrete implementations define their own export parameters, data selection,
+    Concrete implementations define additional export parameters, data selection,
     and supported file formats without prescribing a storage technology.
     """
 
 # --------------------------------------------------------------------------------------------------
     @abstractmethod
-    def export_file(self, *p_args, **p_kwargs) -> None:
+    def export_file( self,
+                     p_target : str | PathLike | IO,
+                     *p_args,
+                     **p_kwargs ) -> None:
         """
         Export data to an external destination.
 
         Parameters
         ----------
+        p_target : str | PathLike | IO
+            Destination path or writable file-like object. Implementations must not
+            close file-like objects supplied by the caller.
         *p_args
             Implementation-specific positional arguments.
         **p_kwargs
