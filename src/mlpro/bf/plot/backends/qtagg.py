@@ -23,10 +23,11 @@
 # --                                - Remove IPS and explain waiting FPS pacing
 # --                                - Accept integer maximum FPS values
 # --                                - Clarify the visible history tooltip
+# -- 2026-12-15  0.8.1     DA       Add artist counts and fixed-width status metrics
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 0.8.0 (2026-12-15)
+Ver. 0.8.1 (2026-12-15)
 
 This module provides an integration for Matplotlib backend 'qtagg'.
 """
@@ -214,6 +215,30 @@ class PlotBackendqtagg(PlotBackend):
         session = self._get_session(p_figure=p_figure)
         if session is not None:
             session.instances += p_count
+
+
+# --------------------------------------------------------------------------------------------------
+    def _create_metric(self, p_name: str, p_tooltip: str, p_digits: int):
+        """
+        Create a metric with a fixed-width value field and independent name label.
+        """
+
+        widget = QtWidgets.QWidget(self.statusbar)
+        layout = QtWidgets.QHBoxLayout(widget)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(4)
+        name = QtWidgets.QLabel(p_name + ':', widget)
+        value = QtWidgets.QLabel(widget)
+        value.setAlignment(QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter)
+        font_metrics = value.fontMetrics()
+        digit_width = max(font_metrics.horizontalAdvance(str(digit)) for digit in range(10))
+        value.setFixedWidth(p_digits * digit_width)
+        for element in (widget, name, value):
+            element.setToolTip(p_tooltip)
+        layout.addWidget(name)
+        layout.addWidget(value)
+        widget.setFixedWidth(layout.sizeHint().width())
+        return value
 
 
 # --------------------------------------------------------------------------------------------------
@@ -780,7 +805,7 @@ class PlotBackendqtagg(PlotBackend):
             'show_grids': 'Show grid lines without changing axis decorations.',
             'show_legend': 'Show the legend. Hidden legends retain their entries.',
             'force_fg': 'Keep the figure above other windows while monitoring the stream.',
-            'show_statusbar': 'Show instances, updates, frames and rolling FPS.',
+            'show_statusbar': 'Show instances, updates, artist counts, frames and rolling FPS.',
             'video_format': 'MP4 uses FFmpeg. GIF uses Pillow.',
             'aspect_ratio': 'Set canvas framing. Individual follows the window dimensions.',
             'video_enabled': 'Enable the Record button while keeping recording settings editable.',
@@ -1248,20 +1273,25 @@ class _QtFigureSession:
         self.window = self.canvas.manager.window
         self.statusbar = QtWidgets.QStatusBar(self.window)
         self.window.setStatusBar(self.statusbar)
-        tooltips = (
-            'Admitted Plottable update calls, including delegated calls.',
-            'Completed on-screen refreshes, including independent redraws.',
-            'Rolling frames per second over up to 25 completed refresh intervals.',
+        metrics = (
+            ('Updates', 'Admitted Plottable update calls, including delegated calls.', 10),
+            ('Artists', 'Number of Matplotlib artists in the current axes (Data / Total).\n'
+                        'Data: Lines, collections, patches, images, texts and custom artists; '
+                        'excludes axis decorations and the legend.\n'
+                        'Total: All direct axes children, including axis elements, titles and legends.\n'
+                        'A continuously increasing count may indicate obsolete plot objects '
+                        'that were not removed.', 15),
+            ('Frames', 'Completed on-screen refreshes, including independent redraws.', 10),
+            ('FPS', 'Rolling frames per second over up to 25 completed refresh intervals.', 6),
         )
-        self.labels = tuple(QtWidgets.QLabel(self.statusbar) for _ in tooltips)
-        for index, (label, tooltip) in enumerate(zip(self.labels, tooltips)):
+        self.labels = tuple(self._create_metric(*metric) for metric in metrics)
+        for index, label in enumerate(self.labels):
             if index:
                 separator = QtWidgets.QFrame(self.statusbar)
                 separator.setFrameShape(QtWidgets.QFrame.Shape.VLine)
                 separator.setFrameShadow(QtWidgets.QFrame.Shadow.Sunken)
                 self.statusbar.addWidget(separator)
-            label.setToolTip(tooltip)
-            self.statusbar.addWidget(label)
+            self.statusbar.addWidget(label.parentWidget())
 
 
         # 2 Create the recording action
@@ -1365,16 +1395,17 @@ class _QtFigureSession:
         """
 
         if p_enabled and not self._instance_widgets:
-            label = QtWidgets.QLabel(self.statusbar)
-            label.setToolTip('Ordinary stream instances processed at this figure’s input boundary.')
+            label = self._create_metric(
+                'Instances', 'Ordinary stream instances processed at this figure’s input boundary.', 10
+            )
             separator = QtWidgets.QFrame(self.statusbar)
             separator.setFrameShape(QtWidgets.QFrame.Shape.VLine)
             separator.setFrameShadow(QtWidgets.QFrame.Shadow.Sunken)
-            self.statusbar.insertWidget(0, label)
+            self.statusbar.insertWidget(0, label.parentWidget())
             self.statusbar.insertWidget(1, separator)
             self._instance_widgets = label, separator
         elif not p_enabled and self._instance_widgets:
-            for widget in self._instance_widgets:
+            for widget in (self._instance_widgets[0].parentWidget(), self._instance_widgets[1]):
                 self.statusbar.removeWidget(widget)
                 widget.deleteLater()
             self._instance_widgets = ()
@@ -1414,11 +1445,21 @@ class _QtFigureSession:
 
         # 1 Publish the current metric snapshot.
         if self._instance_widgets:
-            self._instance_widgets[0].setText(f'Instances: {self.instances}')
+            self._instance_widgets[0].setText(str(self.instances))
+        axes = self.figure._mlpro_settings.axes
+        if axes is not None and axes in self.figure.axes:
+            children = axes.get_children()
+            # Exclude built-in decorations by counting only plot-specific artist groups.
+            data = sum(len(group) for group in (
+                axes.lines, axes.collections, axes.patches, axes.images, axes.texts, axes.artists
+            ))
+            artists = f'{data}/{len(children)}'
+        else:
+            artists = '0/0'
+
         fps = self._refresh_fps
         for label, text in zip(self.labels, (
-            f'Updates: {self.updates}', f'Frames: {self.frames}',
-            f'FPS: {fps:.1f}',
+            str(self.updates), artists, str(self.frames), f'{fps:.1f}',
         )):
             label.setText(text)
 
