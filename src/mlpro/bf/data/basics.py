@@ -8,16 +8,18 @@
 # -- 2026-12-14  1.0.0     DA       Creation of DataPoint and DataSet
 # --                                - Support indexed access to data points
 # --                                - Make DataPoint a regular base class
+# -- 2026-12-15  1.1.0     DA/SNY   Add abstract data export interface
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 1.0.0 (2026-12-14)
+Ver. 1.1.0 (2026-12-15)
 
-This module provides elementary data structures for machine learning.
+This module provides elementary data structures and a data export interface for machine learning.
 """
 
 
 # Python imports
+from abc import ABC, abstractmethod
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from typing import Any
@@ -25,7 +27,7 @@ from typing import Any
 
 
 # Public API
-__all__ = ['DataPoint', 'DataSet']
+__all__ = ['DataPoint', 'DataSet', 'DataExporter']
 
 
 
@@ -137,3 +139,55 @@ class DataSet:
             p_feature_values=self.feature_values[p_index],
             p_label_values=None if self.label_values is None else self.label_values[p_index]
         )
+
+
+
+
+
+# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
+class DataExporter (ABC):
+    """
+    Define an abstract interface for exporting data.
+
+    Concrete implementations define their own export parameters, data selection,
+    and supported file formats without prescribing a storage technology.
+    """
+
+# --------------------------------------------------------------------------------------------------
+    @abstractmethod
+    def export_file(self, *p_args, **p_kwargs) -> None:
+        """
+        Export data to an external destination.
+
+        Parameters
+        ----------
+        *p_args
+            Implementation-specific positional arguments.
+        **p_kwargs
+            Implementation-specific keyword arguments.
+        """
+
+        pass
+
+
+# --------------------------------------------------------------------------------------------------
+    @abstractmethod
+    def export_data(self, *p_args, **p_kwargs) -> DataSet:
+        """
+        Export data as a data set.
+
+        Parameters
+        ----------
+        *p_args
+            Implementation-specific positional arguments.
+        **p_kwargs
+            Implementation-specific keyword arguments.
+
+        Returns
+        -------
+        DataSet
+            Exported feature values and optional associated label values.
+        """
+
+        pass
