@@ -113,7 +113,6 @@ if __name__ == '__main__':
                                                         p_step_rate = step_rate,
                                                         p_plot_horizon = 100,
                                                         p_data_horizon = 200 ) )
-    input('Press ENTER to start stream processing...')
 
 myscenario.run()
 
