@@ -179,7 +179,10 @@ Numerical ranges appear beside their labels.
 ``p_force_fg=True`` keeps a Qt window on top by default. Set it to false in the initial settings
 or turn off **Keep window on top** in the dialog. Adjust **Draw step** and **Maximum FPS**.
 For 3D plots, edit projection, focal length, box aspect, applicable depth shading and rotation.
-For ND plots, set the visible history over retained observations. The master also offers step
+For 2D, 3D and ND stream plots, set **Visible history** to show the latest retained observations.
+A non-positive value shows all retained data. Changing the visible history does not discard
+buffered data or change 2D/3D axes limits; increasing it reveals older retained observations.
+Temporal fading in 2D and 3D is calculated over the visible observations. The master also offers step
 size and the final-wait preference before exhaustion.
 
 The **Show status bar** switch controls the native metrics below the canvas.

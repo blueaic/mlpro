@@ -13,6 +13,7 @@
 # --                                - Verify the rolling refresh window during admitted steps
 # -- 2026-12-10  1.3.0     DA       Verify inactive settings and delegated update counts
 # -- 2026-12-15  1.4.0     DA       Remove obsolete instance pacing tests
+# --                                - Verify visible scatter history and age weights
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -689,6 +690,7 @@ def test_observation_fading_reuses_scatter(qt_demo, report_summary, p_view):
     settings = workflow.get_plot_settings()
     settings.step_rate = 100
     settings.data_horizon = 3
+    settings.plot_horizon = 2
     settings.marker_shape = 'o'
     settings.marker_alpha = 0.5
     observations = [next(qt_demo._iterator) for _ in range(5)]
@@ -713,6 +715,8 @@ def test_observation_fading_reuses_scatter(qt_demo, report_summary, p_view):
     assert getattr(workflow, artist_name) is scatter
     assert workflow._plot_inst_ids == [item.id for item in observations[1:4]]
     workflow._figure.canvas.draw()
+    assert len(scatter._offsets3d[0] if view_3d else scatter.get_offsets()) == 2
+    workflow._edit_plot_option(p_name='plot_horizon', p_value=0)
     weight = (math.exp(-2) - math.exp(-4)) / (1 - math.exp(-4))
     assert settings.fading_curve == 'exponential'
     assert np.allclose(np.sort(scatter.get_facecolors()[:, 3]), [0.05, 0.05 + 0.45 * weight, 0.5])
@@ -737,6 +741,29 @@ def test_observation_fading_reuses_scatter(qt_demo, report_summary, p_view):
         assert scatter._mlpro_applied_depth == (True, 0.75)
         workflow._edit_plot_option(p_name='view_3d_depthshade_minalpha', p_value=None)
         assert scatter._mlpro_applied_depth == (True, rcParams['axes3d.depthshade_minalpha'])
+    # Restrict and expand the visible tail without changing the retained data or limits.
+    if view_3d:
+        workflow._edit_plot_option(p_name='view_3d_depthshade', p_value=False)
+    retained = workflow._plot_inst_ids.copy()
+    for horizon, count in ((2, 2), (1, 1), (0, 3), (10, 3), (-1, 3)):
+        workflow._edit_plot_option(p_name='plot_horizon', p_value=horizon)
+        assert workflow._plot_inst_ids == retained
+        if view_3d:
+            coords = np.column_stack(scatter._offsets3d)
+            expected = np.column_stack((workflow._plot_3d_xdata, workflow._plot_3d_ydata,
+                                        workflow._plot_3d_zdata))[-count:]
+        else:
+            coords = scatter.get_offsets()
+            expected = np.column_stack((workflow._plot_2d_xdata, workflow._plot_2d_ydata))[-count:]
+        assert np.allclose(coords, expected)
+        assert np.allclose(np.sort(scatter.get_facecolors()[:, 3]),
+                           np.linspace(0.05, 0.5, count) if count > 1 else [0.5])
+        assert (axes.get_xlim(), axes.get_ylim()) == limits[:2]
+        if view_3d:
+            assert axes.get_zlim() == limits[2]
+    workflow._edit_plot_option(p_name='plot_horizon', p_value=0)
+    if view_3d:
+        workflow._edit_plot_option(p_name='view_3d_depthshade', p_value=True)
     workflow._edit_plot_option(p_name='temporal_fading', p_value=False)
     assert getattr(workflow, artist_name) is scatter and list(axes.collections) == [scatter]
     if view_3d:

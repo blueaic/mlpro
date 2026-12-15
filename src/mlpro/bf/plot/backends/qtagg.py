@@ -22,6 +22,7 @@
 # --                                - Bind the Qt session directly to the figure
 # --                                - Remove IPS and explain waiting FPS pacing
 # --                                - Accept integer maximum FPS values
+# --                                - Clarify the visible history tooltip
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -793,8 +794,8 @@ class PlotBackendqtagg(PlotBackend):
             ),
             'step_rate': 'Draw every N plot updates. Maximum FPS paces the requested draws.',
             'plot_horizon': (
-                'Show this many retained observations. Zero or a negative integer shows '
-                'all retained data.'
+                'Show the latest N retained observations. Zero or a negative integer shows '
+                'all retained data. The internal data history is preserved.'
             ),
             'step_size': (
                 'Advance this many complete packets per step. One packet can hold several '

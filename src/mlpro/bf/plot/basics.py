@@ -96,6 +96,7 @@
 # --                                - Pace requested refreshes instead of dropping frames
 # --                                - Remove redundant stream-specific instance pacing
 # --                                - Restrict maximum FPS to non-negative integers
+# --                                - Apply live plot horizon changes to all views
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -172,10 +173,10 @@ class PlotSettings(KWArgs):
         Optional step rate. Decides after how many calls of the update_plot() method the custom
         methods _update_plot() carries out an output. Default = 1.
     p_plot_horizon : int
-        Optional plot horizon for ND plot. A value > 0 limits the number of data entities shown
-        in the plot. Default = 500.
+        Optional visible history for stream plots in 2D, 3D and ND. A positive value limits
+        visible observations; a non-positive value shows all retained data. Default = 500.
     p_data_horizon : int
-        Optional data horizon for ND plot. A value > 0 limits the number of data entities buffered
+        Optional data horizon for stream plots. A value > 0 limits the number of data entities buffered
         internally for plotting. Default = 1000.
     p_detail_level : int
         Optional plot detail level. Default = 0.
@@ -1912,8 +1913,6 @@ class Plottable:
         # 2. Update the affected figure, axes and data artists on the GUI thread.
         for figure in figures:
             if p_name.startswith('view_3d_') and settings.axes.name != '3d':
-                continue
-            if p_name == 'plot_horizon' and settings.view != PlotSettings.C_VIEW_ND:
                 continue
             if p_name.startswith(('marker_', 'fading_', 'temporal_')) and (
                 settings.view == PlotSettings.C_VIEW_ND

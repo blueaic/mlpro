@@ -115,6 +115,7 @@
 # --                                - Reset metrics at scenario start and after view changes
 # -- 2026-12-15  3.11.0    DA       Refine source formatting of StreamTask plot methods
 # --                                - Remove redundant instance pacing from StreamWorkflow
+# --                                - Apply the visible history to native 2D and 3D scatter plots
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -1699,14 +1700,46 @@ class StreamTask(Task):
         if p_name == 'plot_horizon' and settings.view == PlotSettings.C_VIEW_ND:
             self._apply_nd_horizon()
         elif settings.view in (PlotSettings.C_VIEW_2D, PlotSettings.C_VIEW_3D) and (
-            p_name == 'dark_mode' or p_name.startswith(('marker_', 'fading_', 'temporal_'))
+            p_name in ('dark_mode', 'plot_horizon')
+            or p_name.startswith(('marker_', 'fading_', 'temporal_'))
         ):
             artist_name = '_plot_3d_plot' if settings.view == PlotSettings.C_VIEW_3D else (
                 '_plot_2d_plot'
             )
             scatter = getattr(self, artist_name, None)
             if scatter is not None and scatter.axes is settings.axes:
-                self._style_stream_markers(p_artist=scatter)
+                if p_name == 'plot_horizon':
+                    self._apply_scatter_horizon(p_artist=scatter)
+                else:
+                    self._style_stream_markers(p_artist=scatter)
+
+
+# --------------------------------------------------------------------------------------------------
+    def _apply_scatter_horizon(self, p_artist) -> None:
+        """
+        Submit only visible observations without changing the retained history or axes limits.
+        """
+
+        import numpy as np
+
+        # 1 Select the visible tail of the retained coordinates
+        settings = self._plot_settings
+        horizon = settings.plot_horizon
+        start = max(0, len(self._plot_inst_ids) - horizon) if horizon > 0 else 0
+        view_3d = settings.view == PlotSettings.C_VIEW_3D
+        if view_3d:
+            x, y = self._plot_3d_xdata, self._plot_3d_ydata
+        else:
+            x, y = self._plot_2d_xdata, self._plot_2d_ydata
+
+
+        # 2 Update the persistent scatter and match marker opacity to its visible points
+        p_artist.set_offsets(np.column_stack((x[start:], y[start:])) if start
+                             else np.column_stack((x, y)))
+        if view_3d:
+            z = self._plot_3d_zdata
+            p_artist.set_3d_properties(z[start:] if start else z, 'z')
+        self._style_stream_markers(p_artist=p_artist)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -1731,7 +1764,10 @@ class StreamTask(Task):
             color,
             *(getattr(settings, name) for name in settings._optional_styles[1:]),
         )
-        fading = (len(self._plot_inst_ids), settings.fading_min_alpha, settings.fading_curve) \
+        count = len(self._plot_inst_ids)
+        if settings.plot_horizon > 0:
+            count = min(count, settings.plot_horizon)
+        fading = (count, settings.fading_min_alpha, settings.fading_curve) \
             if settings.temporal_fading else None
         style = static_style, fading
         previous = getattr(p_artist, '_mlpro_scatter_style', None)
@@ -1763,7 +1799,7 @@ class StreamTask(Task):
         if fading is not None and fading[0] > 1:
             import numpy as np
 
-            age = np.linspace(1., 0., num=len(self._plot_inst_ids))
+            age = np.linspace(1., 0., num=fading[0])
             end = np.exp(-4)
             weight = 1 - age if settings.fading_curve == 'linear' else (
                 (np.exp(-4 * age) - end) / (1 - end)
@@ -1925,11 +1961,8 @@ class StreamTask(Task):
             self._plot_2d_plot = p_settings.axes.scatter([], [], zorder=2)
 
 
-        # 6 Submit retained coordinates and apply marker style
-        import numpy as np
-
-        self._plot_2d_plot.set_offsets(np.column_stack((self._plot_2d_xdata, self._plot_2d_ydata)))
-        self._style_stream_markers(p_artist=self._plot_2d_plot)
+        # 6 Submit visible coordinates and apply marker style
+        self._apply_scatter_horizon(p_artist=self._plot_2d_plot)
 
 
         # 7 Update axis limits when necessary
@@ -2091,12 +2124,8 @@ class StreamTask(Task):
             )
 
 
-        # 6 Submit retained coordinates and apply marker style
-        import numpy as np
-
-        self._plot_3d_plot.set_offsets(np.column_stack((self._plot_3d_xdata, self._plot_3d_ydata)))
-        self._plot_3d_plot.set_3d_properties(self._plot_3d_zdata, 'z')
-        self._style_stream_markers(p_artist=self._plot_3d_plot)
+        # 6 Submit visible coordinates and apply marker style
+        self._apply_scatter_horizon(p_artist=self._plot_3d_plot)
 
 
         # 7 Update axis limits when retained observations remain
