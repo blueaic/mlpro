@@ -14,6 +14,7 @@
 # -- 2026-12-10  1.3.0     DA       Verify inactive settings and delegated update counts
 # -- 2026-12-15  1.4.0     DA       Remove obsolete instance pacing tests
 # --                                - Verify visible scatter history and age weights
+# --                                - Align live horizon and status tooltip tests
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -1125,8 +1126,10 @@ def test_preconfigure_stream_modes_before_data(qt_demo, report_summary):
         frames = session.frames
         projection.setCurrentIndex(projection.findData('ortho'))
         task._edit_plot_option(p_name='view_3d_depthshade', p_value=True)
-        task._edit_plot_option(p_name='plot_horizon', p_value=17)
         assert session.frames == frames and settings.axes.name != '3d'
+        task._edit_plot_option(p_name='plot_horizon', p_value=17)
+        assert session.frames == frames + 1 and settings.axes.name != '3d'
+        assert settings.plot_horizon == 17
 
         item = next(qt_demo._iterator)
         task.update_plot(p_instances={item.id: ('+', item)})
@@ -1142,7 +1145,7 @@ def test_preconfigure_stream_modes_before_data(qt_demo, report_summary):
         task.remove_plot(p_refresh=False)
 
     report_summary('Mode settings before data', '2D to automatic 3D selection',
-                   'Stored 3D settings activated and inactive ND setting persisted')
+                   'Stored 3D settings activated and visible history persisted')
 
 
 # --------------------------------------------------------------------------------------------------
@@ -1232,7 +1235,6 @@ def test_stream_status_tooltips(qt_demo, report_summary):
     """
 
     from matplotlib.backends.qt_compat import QtCore, QtGui, QtWidgets
-    from PySide6.QtTest import QTest
 
     workflow = qt_demo.get_workflow()
     session = workflow._plot_backend._get_session(p_figure=workflow._figure)
@@ -1241,19 +1243,19 @@ def test_stream_status_tooltips(qt_demo, report_summary):
         'Instances', 'Updates', 'Frames', 'FPS',
     ]
     window = session.window
+    window.raise_()
     window.activateWindow()
     QtWidgets.QApplication.processEvents()
     for label in metrics:
+        assert label.toolTip(), f'Missing tooltip for {label.text()}'
         QtWidgets.QToolTip.hideText()
-        QtGui.QCursor.setPos(window.mapToGlobal(QtCore.QPoint(1, 1)))
-        QTest.qWait(20)
-        QTest.mouseMove(label, label.rect().center())
-        for _ in range(30):
-            if QtWidgets.QToolTip.isVisible() and QtWidgets.QToolTip.text() == label.toolTip():
-                break
-            QTest.qWait(50)
-        else:
-            pytest.fail(f'No native tooltip for {label.text()}')
-    QtWidgets.QToolTip.hideText()
+        # Deliver the native tooltip event without relying on pointer focus or hover timing.
+        pos = label.rect().center()
+        event = QtGui.QHelpEvent(QtCore.QEvent.Type.ToolTip, pos, label.mapToGlobal(pos))
+        QtWidgets.QApplication.sendEvent(label, event)
+        QtWidgets.QApplication.processEvents()
+        assert QtWidgets.QToolTip.isVisible(), f'No native tooltip for {label.text()}'
+        assert QtWidgets.QToolTip.text() == label.toolTip()
+        QtWidgets.QToolTip.hideText()
     report_summary('Stream status tooltips', 'Four native Qt labels',
-                   'All metric tooltips appeared on hover')
+                   'All metric tooltips appeared on native tooltip events')

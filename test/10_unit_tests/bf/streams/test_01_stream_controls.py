@@ -8,10 +8,11 @@
 # -- 2026-12-07  1.0.0     DA       Verify stream control propagation and termination
 # -- 2026-12-08  1.1.0     DA       Verify immutable controls in the task and plot lifecycles
 # --                                - Check specialized and headless exhaustion paths
+# -- 2026-12-15  1.2.0     DA       Supply the plot backend in specialized control tests
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 1.1.0 (2026-12-08)
+Ver. 1.2.0 (2026-12-15)
 
 Verify stream control propagation, packet admission and exhaustion boundaries.
 """
@@ -448,7 +449,9 @@ def test_specialized_plots_skip_control(p_kind, monkeypatch, report_summary):
 
     # 2. Exercise an initialized figure's pending redraw before specialized decoration.
     from types import SimpleNamespace
+    from mlpro.bf.plot.backends.basics import PlotBackend
 
+    task._plot_backend = PlotBackend()
     draws = []
     bound_settings = SimpleNamespace(_refresh_required=True)
     task._bound_plot = (bound_settings, None)
