@@ -218,30 +218,6 @@ class PlotBackendqtagg(PlotBackend):
 
 
 # --------------------------------------------------------------------------------------------------
-    def _create_metric(self, p_name: str, p_tooltip: str, p_digits: int):
-        """
-        Create a metric with a fixed-width value field and independent name label.
-        """
-
-        widget = QtWidgets.QWidget(self.statusbar)
-        layout = QtWidgets.QHBoxLayout(widget)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(4)
-        name = QtWidgets.QLabel(p_name + ':', widget)
-        value = QtWidgets.QLabel(widget)
-        value.setAlignment(QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter)
-        font_metrics = value.fontMetrics()
-        digit_width = max(font_metrics.horizontalAdvance(str(digit)) for digit in range(10))
-        value.setFixedWidth(p_digits * digit_width)
-        for element in (widget, name, value):
-            element.setToolTip(p_tooltip)
-        layout.addWidget(name)
-        layout.addWidget(value)
-        widget.setFixedWidth(layout.sizeHint().width())
-        return value
-
-
-# --------------------------------------------------------------------------------------------------
     def set_instance_metric(self, p_figure: Figure, p_enabled: bool) -> None:
         """
         Enable or disable the instance metric for the figure.
@@ -1386,6 +1362,30 @@ class _QtFigureSession:
                 settings._save_option(p_name='aspect_ratio')
                 settings._save_option(p_name='video_height')
         self.refresh_recording_form()
+
+
+# --------------------------------------------------------------------------------------------------
+    def _create_metric(self, p_name: str, p_tooltip: str, p_digits: int):
+        """
+        Create a metric with a fixed-width value field and independent name label.
+        """
+
+        widget = QtWidgets.QWidget(self.statusbar)
+        layout = QtWidgets.QHBoxLayout(widget)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(4)
+        name = QtWidgets.QLabel(p_name + ':', widget)
+        value = QtWidgets.QLabel(widget)
+        value.setAlignment(QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter)
+        font_metrics = value.fontMetrics()
+        digit_width = max(font_metrics.horizontalAdvance(str(digit)) for digit in range(10))
+        value.setFixedWidth(p_digits * digit_width)
+        for element in (widget, name, value):
+            element.setToolTip(p_tooltip)
+        layout.addWidget(name)
+        layout.addWidget(value)
+        widget.setFixedWidth(layout.sizeHint().width())
+        return value
 
 
 # --------------------------------------------------------------------------------------------------
