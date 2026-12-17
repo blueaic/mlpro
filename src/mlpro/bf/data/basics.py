@@ -9,10 +9,11 @@
 # --                                - Support indexed access to data points
 # --                                - Make DataPoint a regular base class
 # -- 2026-12-15  1.1.0     DA/SNY   Add abstract data export interface with explicit file target
+# -- 2026-12-17  1.2.0     DA       Add NumPy-based data set
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 1.1.0 (2026-12-15)
+Ver. 1.2.0 (2026-12-17)
 
 This module provides elementary data structures and a data export interface for machine learning.
 """
@@ -25,10 +26,13 @@ from dataclasses import dataclass
 from os import PathLike
 from typing import Any, IO
 
+# 3rd party imports
+import numpy as np
+
 
 
 # Public API
-__all__ = ['DataPoint', 'DataSet', 'DataExporter']
+__all__ = ['DataPoint', 'DataSet', 'DataSetNP', 'DataExporter']
 
 
 
@@ -140,6 +144,34 @@ class DataSet:
             p_feature_values=self.feature_values[p_index],
             p_label_values=None if self.label_values is None else self.label_values[p_index]
         )
+
+
+
+
+
+# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
+@dataclass
+class DataSetNP (DataSet):
+    """
+    Represent a data set using separate NumPy arrays for features and optional labels.
+
+    Parameters
+    ----------
+    feature_values : np.ndarray
+        Feature array whose first axis indexes the data points.
+    label_values : np.ndarray | None, optional
+        Label array with the same first-axis length as feature_values. Defaults to None.
+
+    Notes
+    -----
+    The supplied arrays are retained without copying. Feature and label arrays may have
+    different dtypes and trailing shapes. Iteration and indexed access are inherited
+    from DataSet.
+    """
+
+    feature_values : np.ndarray
+    label_values   : np.ndarray | None = None
 
 
 

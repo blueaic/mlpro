@@ -22,7 +22,7 @@ as well as a common interface for data export. They can be imported directly:
 
 .. code-block:: python
 
-    from mlpro.bf.data import DataPoint, DataSet, DataExporter
+    from mlpro.bf.data import DataPoint, DataSet, DataSetNP, DataExporter
 
 **DataPoint** represents a point in the feature space and optionally an associated point in
 the label space. Both values can use arbitrary data representations. A data point does not
@@ -47,6 +47,22 @@ data set. Indexed access is available when the underlying containers support it.
 
 One-shot iterators are consumed during iteration. Mismatched feature and label cardinalities
 raise a ValueError during iteration.
+
+**DataSetNP** specializes DataSet for NumPy arrays. The first axis of each array indexes
+individual data points. Optional labels must have the same first-axis length as the features.
+The arrays may have different dtypes and trailing shapes and are retained without copying.
+The inherited iteration and indexed access remain available, as does direct array access.
+
+.. code-block:: python
+
+    import numpy as np
+
+    features = np.array([[1.0, 2.0], [3.0, 4.0]])
+    labels = np.array([0, 1])
+    data = DataSetNP(feature_values=features, label_values=labels)
+
+    assert data.feature_values is features
+    assert data.label_values is labels
 
 Data export
 -----------
