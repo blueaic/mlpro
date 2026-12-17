@@ -10,3 +10,11 @@ Basics
    :undoc-members:
    :private-members:
    :show-inheritance:
+
+Datasets
+--------
+
+.. automodule:: mlpro.sl.datasets.basics
+   :members:
+   :undoc-members:
+   :show-inheritance:

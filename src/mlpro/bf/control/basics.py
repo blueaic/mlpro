@@ -1125,10 +1125,10 @@ class ControlSystem (StreamScenario):
 
 ## -------------------------------------------------------------------------------------------------
     def setup(self, **p_kwargs):
-        self._control_workflow = self._setup( p_mode = self.get_mode(), 
-                                              p_visualize = self.get_visualization(),
-                                              p_logging = self.get_log_level(),
-                                              **p_kwargs )
+        self._workflow = self._setup( p_mode = self.get_mode(), 
+                                      p_visualize = self.get_visualization(),
+                                      p_logging = self.get_log_level(),
+                                      **p_kwargs )
           
 
  ## -------------------------------------------------------------------------------------------------
@@ -1159,12 +1159,12 @@ class ControlSystem (StreamScenario):
 
 ## -------------------------------------------------------------------------------------------------
     def _set_mode(self, p_mode):
-        self._control_workflow.set_mode( p_mode = p_mode)
+        self._workflow.set_mode( p_mode = p_mode)
 
 
 ## -------------------------------------------------------------------------------------------------
     def _reset(self, p_seed):
-        self._control_workflow.reset( p_seed = p_seed)
+        self._workflow.reset( p_seed = p_seed)
 
 
 ## -------------------------------------------------------------------------------------------------
@@ -1176,7 +1176,7 @@ class ControlSystem (StreamScenario):
             Object that enables the external control of a closed-loop control process.
         """
 
-        return self._control_workflow.get_control_panels()
+        return self._workflow.get_control_panels()
     
 
 ## -------------------------------------------------------------------------------------------------
@@ -1185,7 +1185,7 @@ class ControlSystem (StreamScenario):
         error = False
 
         try:
-            self._control_workflow.run()
+            self._workflow.run()
         except KeyError as Argument:
             error = True
             if Argument.args[0] == ControlShared.C_TID_ADMIN:
@@ -1198,6 +1198,6 @@ class ControlSystem (StreamScenario):
 
 ## -------------------------------------------------------------------------------------------------
     def init_plot(self, p_figure: Figure = None, p_plot_settings: PlotSettings = None):
-        self._control_workflow.init_plot( p_figure = p_figure,
+        self._workflow.init_plot( p_figure = p_figure,
                                           p_plot_settings = p_plot_settings )
         
