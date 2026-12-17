@@ -11,6 +11,10 @@ BF-DATA - Data Management
    :private-members:
    :show-inheritance:
 
+.. automodule:: mlpro.bf.data.rearranger
+   :members:
+   :show-inheritance:
+
 .. automodule:: mlpro.bf.data.buffers
    :members:
    :undoc-members:

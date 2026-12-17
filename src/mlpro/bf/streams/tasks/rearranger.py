@@ -1,50 +1,51 @@
-## -------------------------------------------------------------------------------------------------
-## -- Project : MLPro - A Synoptic Framework for Standardized Machine Learning Tasks
-## -- Package : mlpro.bf.streams.tasks
-## -- Module  : rearranger.py
-## -------------------------------------------------------------------------------------------------
-## -- History :
-## -- yyyy-mm-dd  Ver.      Auth.    Description
-## -- 2022-12-12  0.0.0     DA       Creation
-## -- 2022-12-13  1.0.0     DA       First implementation
-## -- 2022-12-14  1.0.1     DA       Corrections
-## -- 2022-12-16  1.0.2     DA       Little refactoring
-## -- 2022-12-19  1.0.3     DA       New parameter p_duplicate_data
-## -- 2024-05-22  1.1.0     DA       Refactoring
-## -- 2024-06-17  1.1.1     DA       Method Rearranger._prepare_rearrangement(): takeover of feature 
-## --                                and label space from first instance
-## -- 2025-06-06  1.2.0     DA       Refactoring: p_inst -> p_instances
-## -------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
+# -- Project : MLPro - A Synoptic Framework for Standardized Machine Learning Tasks
+# -- Package : mlpro.bf.streams.tasks
+# -- Module  : rearranger.py
+# --------------------------------------------------------------------------------------------------
+# -- History :
+# -- yyyy-mm-dd  Ver.      Auth.    Description
+# -- 2022-12-12  0.0.0     DA       Creation
+# -- 2022-12-13  1.0.0     DA       First implementation
+# -- 2022-12-14  1.0.1     DA       Corrections
+# -- 2022-12-16  1.0.2     DA       Little refactoring
+# -- 2022-12-19  1.0.3     DA       New parameter p_duplicate_data
+# -- 2024-05-22  1.1.0     DA       Refactoring
+# -- 2024-06-17  1.1.1     DA       Method Rearranger._prepare_rearrangement(): takeover of feature
+# --                                and label space from first instance
+# -- 2025-06-06  1.2.0     DA       Refactoring: p_inst -> p_instances
+# -- 2026-12-17  1.3.0     DA       Extract reusable rearrangement parameter API
+# --------------------------------------------------------------------------------------------------
 
 """
-Ver. 1.2.0 (2025-06-06)
+Ver. 1.3.0 (2026-12-17)
 
 This module provides a stream task class Rearranger to rearrange the feature and label space of
 instances.
-
 """
 
 
-from mlpro.bf.exceptions import *
+# MLPro imports
+from mlpro.bf.exceptions import ParamError
+from mlpro.bf.data import RearrangerAPI
 from mlpro.bf.various import Log
 from mlpro.bf.mt import Task
-from mlpro.bf.math import Element
+from mlpro.bf.math import Dimension, Element
 from mlpro.bf.streams import Instance, InstDict, StreamTask
 
 
 
-# Export list for public API
+# Public API
 __all__ = [ 'Rearranger' ]
 
 
 
-
-## -------------------------------------------------------------------------------------------------
-## -------------------------------------------------------------------------------------------------
-class Rearranger (StreamTask):
+# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
+class Rearranger (StreamTask, RearrangerAPI):
     """
     This stream task rearrange the feature and/or label data of incoming instances. To this regard,
-    two additional parameters p_features_new and p_labels_new describe the dimensions of the 
+    two additional parameters p_features_new and p_labels_new describe the dimensions of the
     feature/label space of the resulting instances.
 
     Parameters
@@ -59,12 +60,10 @@ class Rearranger (StreamTask):
         Boolean switch for visualisation. Default = False.
     p_logging
         Log level (see constants of class Log). Default: Log.C_LOG_ALL
-    p_features_new : list
-        List of resulting features that are described as tuples ( 'F' or 'L', list[Dimension] ). The
-        first component specifies the origin ('F' = feature space, 'L' = label space). The second
-        component is a list of dimension objects.
-    p_labels_new : list[Label]
-         List of resulting labels that are described as tuples ( 'F' or 'L', list[Dimension] ).
+    p_features_new : list[tuple[str, list[Dimension]]] | None, optional
+        Resulting feature dimensions, grouped by source ('F' or 'L'). Defaults to None.
+    p_labels_new : list[tuple[str, list[Dimension]]] | None, optional
+        Resulting label dimensions, grouped by source ('F' or 'L'). Defaults to None.
     p_kwargs : dict
         Further optional named parameters.
     """
@@ -72,35 +71,42 @@ class Rearranger (StreamTask):
     C_NAME                  = 'Rearranger'
     C_PLOT_STANDALONE       = True
 
-## -------------------------------------------------------------------------------------------------
-    def __init__( self, 
-                  p_name: str = None, 
-                  p_range_max = Task.C_RANGE_THREAD, 
+# --------------------------------------------------------------------------------------------------
+    def __init__( self,
+                  p_name: str = None,
+                  p_range_max = Task.C_RANGE_THREAD,
                   p_duplicate_data : bool = False,
-                  p_visualize : bool = False, 
-                  p_logging = Log.C_LOG_ALL, 
-                  p_features_new : list = [],
-                  p_labels_new : list = [],
-                  **p_kwargs ):
+                  p_visualize : bool = False,
+                  p_logging = Log.C_LOG_ALL,
+                  p_features_new : list[tuple[str, list[Dimension]]] | None = None,
+                  p_labels_new : list[tuple[str, list[Dimension]]] | None = None,
+                  **p_kwargs ) -> None:
 
-        super().__init__( p_name = p_name, 
+        # 1 Initialize the stream task
+        StreamTask.__init__( self,
+                          p_name = p_name,
                           p_range_max = p_range_max,
-                          p_duplicate_data = p_duplicate_data, 
-                          p_visualize = p_visualize, 
-                          p_logging = p_logging, 
+                          p_duplicate_data = p_duplicate_data,
+                          p_visualize = p_visualize,
+                          p_logging = p_logging,
                           **p_kwargs )
 
-        if ( len(p_features_new)==0 ) and ( len(p_labels_new)==0 ):
+        # 2 Initialize and validate the rearrangement configuration
+        RearrangerAPI.__init__( self,
+                                p_features_new = p_features_new,
+                                p_labels_new = p_labels_new )
+
+        if not self._features_new and not self._labels_new:
             raise ParamError('Please provide ids for features and/or labels')
-                
-        self._features_new  = p_features_new
-        self._labels_new    = p_labels_new
+
+
+        # 3 Initialize stream-specific preparation state
         self._feature_space = None
         self._label_space   = None
         self._prepared      = False
 
 
-## -------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
     def _prepare_rearrangement(self, p_instance : Instance):
 
         # 1 Preparation
@@ -113,7 +119,7 @@ class Rearranger (StreamTask):
         features            = p_instance.get_feature_data().get_dim_ids()
         self._feature_space = type(p_instance.get_feature_data().get_related_set())()
 
-        for f_entry in self._features_new: 
+        for f_entry in self._features_new:
             for feature in f_entry[1]:
                 self._feature_space.add_dim(p_dim=feature)
 
@@ -122,7 +128,7 @@ class Rearranger (StreamTask):
             labels            = p_instance.get_label_data().get_dim_ids()
             self._label_space = type(p_instance.get_label_data().get_related_set())()
 
-            for l_entry in self._labels_new: 
+            for l_entry in self._labels_new:
                 for label in l_entry[1]:
                     self._label_space.add_dim(p_dim=label)
         except:
@@ -138,7 +144,7 @@ class Rearranger (StreamTask):
                 for feature in f_entry[1]:
                     self._mapping_f2f.append( ( i_new, features.index(feature.get_id())) )
                     i_new += 1
-            
+
             else:
                 for label in f_entry[1]:
                     self._mapping_l2f.append( ( i_new, labels.index(label.get_id())) )
@@ -154,16 +160,16 @@ class Rearranger (StreamTask):
                 for feature in l_entry[1]:
                     self._mapping_f2l.append( ( i_new, features.index(feature.get_id())) )
                     i_new += 1
-            
+
             else:
                 for label in l_entry[1]:
                     self._mapping_l2l.append( ( i_new, labels.index(label.get_id())) )
                     i_new += 1
 
 
-## -------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
     def _rearrange(self, p_inst:Instance):
-        
+
         # 1 Preparation
         f_values_old = p_inst.get_feature_data().get_values()
         f_data_new   = Element(p_set=self._feature_space)
@@ -177,7 +183,7 @@ class Rearranger (StreamTask):
             l_values_old = []
             l_data_new   = None
             l_values_new = []
-  
+
 
         # 2 Collect new feature values
         for ids in self._mapping_f2f:
@@ -200,9 +206,9 @@ class Rearranger (StreamTask):
 
         if l_data_new is not None:
             p_inst.set_label_data(p_label_data=l_data_new)
-        
 
-## -------------------------------------------------------------------------------------------------
+
+# --------------------------------------------------------------------------------------------------
     def _run(self, p_instances : InstDict):
 
         # 1 Late preparation based on first incoming instance
@@ -215,5 +221,5 @@ class Rearranger (StreamTask):
                 return
 
         # 2 Rearrange new instances (order doesn't matter)
-        for (inst_type,inst) in p_instances.values(): 
+        for (inst_type,inst) in p_instances.values():
             self._rearrange(p_inst=inst)
