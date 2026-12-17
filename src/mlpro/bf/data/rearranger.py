@@ -29,7 +29,7 @@ __all__ = [ 'RearrangerAPI' ]
 # --------------------------------------------------------------------------------------------------
 class RearrangerAPI:
     """
-    Define the configuration of a feature and label dimension rearrangement.
+    Defines the configuration of a feature and label dimension rearrangement.
 
     Parameters
     ----------
