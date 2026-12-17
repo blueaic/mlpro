@@ -4,7 +4,7 @@
 # --------------------------------------------------------------------------------------------------
 # -- History :
 # -- yyyy-mm-dd  Ver.      Auth.    Description
-# -- 2026-12-17  0.0.0     DA       Creation and dimension metadata tests
+# -- 2026-12-17  0.0.0     DA       Creation and data set constructor tests
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -37,18 +37,18 @@ def test_dataset_np_labeled():
     labels   = np.array([0, 1], dtype=np.int32)
     fset     = Set()
     lset     = Set()
-    data     = DataSetNP( feature_values = features,
-                          label_values = labels,
-                          p_feature_set = fset,
-                          p_label_set = lset )
+    data     = DataSetNP( p_feature_set = fset,
+                          p_feature_values = features,
+                          p_label_set = lset,
+                          p_label_values = labels )
 
 
     # 2 Verify storage identity and inherited access
     assert isinstance(data, DataSet)
-    assert data.feature_values is features
-    assert data.label_values is labels
-    assert data.feature_set is fset
-    assert data.label_set is lset
+    assert data.p_feature_values is features
+    assert data.p_label_values is labels
+    assert data.p_feature_set is fset
+    assert data.p_label_set is lset
     np.testing.assert_array_equal(data[0].feature_values, features[0])
     assert data[0].label_values == labels[0]
     assert [point.label_values for point in data] == [0, 1]
@@ -57,16 +57,16 @@ def test_dataset_np_labeled():
 # --------------------------------------------------------------------------------------------------
 def test_dataset_np_unlabeled():
 
-    data = DataSetNP(feature_values=np.zeros((2, 3)), p_feature_set=Set())
-    assert data.label_values is None
-    assert data.label_set is None
+    data = DataSetNP(p_feature_set=Set(), p_feature_values=np.zeros((2, 3)))
+    assert data.p_label_values is None
+    assert data.p_label_set is None
     assert all(point.label_values is None for point in data)
 
 
 # --------------------------------------------------------------------------------------------------
 def test_dataset_np_mismatched_labels():
 
-    data = DataSetNP(np.zeros((2, 3)), np.zeros(1), p_feature_set=Set())
+    data = DataSetNP(Set(), np.zeros((2, 3)), None, np.zeros(1))
     with pytest.raises(ValueError):
         list(data)
 
@@ -74,5 +74,27 @@ def test_dataset_np_mismatched_labels():
 # --------------------------------------------------------------------------------------------------
 def test_dataset_np_empty():
 
-    data = DataSetNP(np.empty((0, 3)), np.empty((0, 1)), p_feature_set=Set())
+    data = DataSetNP(Set(), np.empty((0, 3)), None, np.empty((0, 1)))
     assert list(data) == []
+
+
+# --------------------------------------------------------------------------------------------------
+def test_dataset_constructor_order():
+
+    # 1 Verify the shared positional constructor contract
+    fset = Set()
+    lset = Set()
+    features = [[1, 2]]
+    labels = [0]
+    data = DataSet(fset, features, lset, labels)
+    assert data.p_feature_set is fset
+    assert data.p_feature_values is features
+    assert data.p_label_set is lset
+    assert data.p_label_values is labels
+    assert data[0].feature_values is features[0]
+
+    data_np = DataSetNP(fset, np.array(features), lset, np.array(labels))
+    assert data_np.p_feature_set is fset
+    assert data_np.p_label_set is lset
+    np.testing.assert_array_equal(data_np.p_feature_values, features)
+    np.testing.assert_array_equal(data_np.p_label_values, labels)
