@@ -17,12 +17,12 @@ The related data management classes can be accessed as follows:
 Elementary data abstractions
 ----------------------------
 
-MLPro provides technology-independent abstractions for individual data points and data sets,
-as well as a common interface for data export. They can be imported directly:
+MLPro provides abstractions for individual data points and data sets.
+They can be imported directly:
 
 .. code-block:: python
 
-    from mlpro.bf.data import DataPoint, DataSet, DataSetNP, DataExporter
+    from mlpro.bf.data import DataPoint, DataSet, DataSetNP
 
 **DataPoint** represents a point in the feature space and optionally an associated point in
 the label space. Both values can use arbitrary data representations. A data point does not
@@ -63,24 +63,6 @@ The inherited iteration and indexed access remain available, as does direct arra
 
     assert data.feature_values is features
     assert data.label_values is labels
-
-Data export
------------
-
-**DataExporter** is an abstract base class for components that expose their stored data.
-Concrete subclasses implement both methods:
-
-- ``export_data(*p_args, **p_kwargs) -> DataSet`` returns data for programmatic processing.
-- ``export_file(p_target, *p_args, **p_kwargs) -> None`` exports data to an external
-  destination.
-
-The mandatory parameter ``p_target`` accepts a string path, an ``os.PathLike`` object,
-or a writable file-like object (``typing.IO``). Implementations must not close file-like
-objects supplied by the caller.
-
-Additional parameters, data selection, storage access, serialization and supported file
-formats are defined by the concrete implementations. MLPro does not prescribe a storage
-technology or implement specific file formats in this base class.
 
 Additional data management functionality
 ----------------------------------------

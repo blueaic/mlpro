@@ -10,21 +10,20 @@
 # --                                - Make DataPoint a regular base class
 # -- 2026-12-15  1.1.0     DA/SNY   Add abstract data export interface with explicit file target
 # -- 2026-12-17  1.2.0     DA       Add NumPy-based data set
+# --                                - Remove abstract data export interface
 # --------------------------------------------------------------------------------------------------
 
 """
 Ver. 1.2.0 (2026-12-17)
 
-This module provides elementary data structures and a data export interface for machine learning.
+This module provides elementary data structures for machine learning.
 """
 
 
 # Python imports
-from abc import ABC, abstractmethod
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
-from os import PathLike
-from typing import Any, IO
+from typing import Any
 
 # 3rd party imports
 import numpy as np
@@ -32,7 +31,7 @@ import numpy as np
 
 
 # Public API
-__all__ = ['DataPoint', 'DataSet', 'DataSetNP', 'DataExporter']
+__all__ = ['DataPoint', 'DataSet', 'DataSetNP']
 
 
 
@@ -172,61 +171,3 @@ class DataSetNP (DataSet):
 
     feature_values : np.ndarray
     label_values   : np.ndarray | None = None
-
-
-
-
-
-# --------------------------------------------------------------------------------------------------
-# --------------------------------------------------------------------------------------------------
-class DataExporter (ABC):
-    """
-    Define an abstract interface for exporting data.
-
-    Concrete implementations define additional export parameters, data selection,
-    and supported file formats without prescribing a storage technology.
-    """
-
-# --------------------------------------------------------------------------------------------------
-    @abstractmethod
-    def export_file( self,
-                     p_target : str | PathLike | IO,
-                     *p_args,
-                     **p_kwargs ) -> None:
-        """
-        Export data to an external destination.
-
-        Parameters
-        ----------
-        p_target : str | PathLike | IO
-            Destination path or writable file-like object. Implementations must not
-            close file-like objects supplied by the caller.
-        *p_args
-            Implementation-specific positional arguments.
-        **p_kwargs
-            Implementation-specific keyword arguments.
-        """
-
-        pass
-
-
-# --------------------------------------------------------------------------------------------------
-    @abstractmethod
-    def export_data(self, *p_args, **p_kwargs) -> DataSet:
-        """
-        Export data as a data set.
-
-        Parameters
-        ----------
-        *p_args
-            Implementation-specific positional arguments.
-        **p_kwargs
-            Implementation-specific keyword arguments.
-
-        Returns
-        -------
-        DataSet
-            Exported feature values and optional associated label values.
-        """
-
-        pass
