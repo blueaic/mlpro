@@ -12,8 +12,6 @@ It can:
 * move dimensions from feature data to label data,
 * move dimensions from label data to feature data.
 
-The reusable :class:`mlpro.bf.data.RearrangerAPI` defines the mapping parameters independently of stream processing. The Rearranger inherits this interface and requires at least one configured mapping.
-
 The mapping is described through ``p_features_new`` and ``p_labels_new``. Each entry specifies whether the source dimension comes from the feature space (``'F'``) or label space (``'L'``), followed by the Dimension objects that shall appear in the new space.
 
 Conceptually:
