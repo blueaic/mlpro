@@ -32,12 +32,25 @@ require a stream instance ID or timestamp.
 label values. Both iterables must have the same cardinality and order if labels are supplied.
 Iteration yields individual data points lazily without copying or materializing the entire
 data set. Indexed access is available when the underlying containers support it.
+Each data set also retains a mandatory feature set and an optional label set (instances of
+``mlpro.bf.math.Set``) as dimension metadata, accessible as ``feature_set`` and ``label_set``.
+The sets are retained by reference; callers ensure consistency with the data containers.
 
 .. code-block:: python
 
+    from mlpro.bf.math import Dimension, Set
+
+    feature_set = Set()
+    feature_set.add_dim(Dimension(p_name_short='x1'))
+    feature_set.add_dim(Dimension(p_name_short='x2'))
+    label_set = Set()
+    label_set.add_dim(Dimension(p_name_short='y'))
+
     data = DataSet(
         feature_values=[[1.0, 2.0], [3.0, 4.0]],
-        label_values=[0.0, 1.0]
+        label_values=[0.0, 1.0],
+        p_feature_set=feature_set,
+        p_label_set=label_set
     )
 
     for point in data:
@@ -59,7 +72,15 @@ The inherited iteration and indexed access remain available, as does direct arra
 
     features = np.array([[1.0, 2.0], [3.0, 4.0]])
     labels = np.array([0, 1])
-    data = DataSetNP(feature_values=features, label_values=labels)
+    data = DataSetNP(
+        feature_values=features,
+        label_values=labels,
+        p_feature_set=feature_set,
+        p_label_set=label_set
+    )
+
+    assert data.feature_set is feature_set
+    assert data.label_set is label_set
 
     assert data.feature_values is features
     assert data.label_values is labels

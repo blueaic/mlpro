@@ -11,6 +11,7 @@
 # -- 2026-12-15  1.1.0     DA/SNY   Add abstract data export interface with explicit file target
 # -- 2026-12-17  1.2.0     DA       Add NumPy-based data set
 # --                                - Remove abstract data export interface
+# --                                - Add feature and label set metadata to data sets
 # --------------------------------------------------------------------------------------------------
 
 """
@@ -27,6 +28,9 @@ from typing import Any
 
 # 3rd party imports
 import numpy as np
+
+# MLPro imports
+from mlpro.bf.math import Set
 
 
 
@@ -63,7 +67,7 @@ class DataPoint:
 
 # --------------------------------------------------------------------------------------------------
 # --------------------------------------------------------------------------------------------------
-@dataclass
+@dataclass(init=False)
 class DataSet:
     """
     Represent a collection of data points by separate feature and label iterables.
@@ -75,15 +79,37 @@ class DataSet:
     label_values : Iterable or None, optional
         Iterable yielding corresponding points in the label space. If supplied, it must
         have the same cardinality and iteration order as feature_values. Defaults to None.
+    p_feature_set : Set
+        Mathematical set describing the feature dimensions.
+    p_label_set : Set | None, optional
+        Mathematical set describing the label dimensions, if available. Defaults to None.
 
     Notes
     -----
     One-shot iterators are consumed during iteration and cannot be replayed automatically.
     Indexed access requires indexable feature and label containers with matching indices.
+    Dimension metadata is retained by reference; callers ensure consistency with the values.
     """
 
-    feature_values: Iterable
-    label_values: Iterable | None = None
+    feature_values : Iterable
+    label_values   : Iterable | None
+    feature_set    : Set
+    label_set      : Set | None
+
+# --------------------------------------------------------------------------------------------------
+    def __init__( self,
+                  feature_values : Iterable,
+                  label_values : Iterable | None = None,
+                  *,
+                  p_feature_set : Set,
+                  p_label_set : Set | None = None ) -> None:
+
+        # 1 Retain the data containers and their dimension metadata
+        self.feature_values = feature_values
+        self.label_values   = label_values
+        self.feature_set    = p_feature_set
+        self.label_set      = p_label_set
+
 
 # --------------------------------------------------------------------------------------------------
     def __iter__(self) -> Iterator[DataPoint]:
@@ -150,7 +176,7 @@ class DataSet:
 
 # --------------------------------------------------------------------------------------------------
 # --------------------------------------------------------------------------------------------------
-@dataclass
+@dataclass(init=False)
 class DataSetNP (DataSet):
     """
     Represent a data set using separate NumPy arrays for features and optional labels.
@@ -161,6 +187,10 @@ class DataSetNP (DataSet):
         Feature array whose first axis indexes the data points.
     label_values : np.ndarray | None, optional
         Label array with the same first-axis length as feature_values. Defaults to None.
+    p_feature_set : Set
+        Mathematical set describing the feature dimensions.
+    p_label_set : Set | None, optional
+        Mathematical set describing the label dimensions, if available. Defaults to None.
 
     Notes
     -----
@@ -170,4 +200,18 @@ class DataSetNP (DataSet):
     """
 
     feature_values : np.ndarray
-    label_values   : np.ndarray | None = None
+    label_values   : np.ndarray | None
+
+# --------------------------------------------------------------------------------------------------
+    def __init__( self,
+                  feature_values : np.ndarray,
+                  label_values : np.ndarray | None = None,
+                  *,
+                  p_feature_set : Set,
+                  p_label_set : Set | None = None ) -> None:
+
+        # 1 Initialize the data set without copying arrays or metadata
+        super().__init__( feature_values = feature_values,
+                          label_values = label_values,
+                          p_feature_set = p_feature_set,
+                          p_label_set = p_label_set )
