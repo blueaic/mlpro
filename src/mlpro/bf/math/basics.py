@@ -146,7 +146,7 @@ class Dimension (EventManager, Log, KWArgs):
         EventManager.__init__(self)
         Log.__init__(self, p_logging=p_logging)
 
-        self._id = str(uuid.uuid4()) if p_id is None else p_id
+        self._id            = str(uuid.uuid4()) if p_id is None else p_id
         self._name_short    = self.C_NAME = p_name_short
         self._base_set      = p_base_set
         self._name_long     = p_name_long
