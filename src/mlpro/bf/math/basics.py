@@ -48,10 +48,11 @@
 ## -- 2026-10-05  3.3.0     DA       Refactoring
 ## -- 2026-11-10  3.4.0     DA       Class Scaler: renamed attributes ._param* to ._scaler_param*
 ## -- 2026-11-11  3.5.0     DA       Class Scaler: optimized rescaling
+## -- 2026-12-28  3.6.0     DA       Method Dimension.__init__: new optional parameter p_id
 ## -------------------------------------------------------------------------------------------------
 
 """
-Ver. 3.5.0 (2026-11-11)
+Ver. 3.6.0 (2026-12-28)
 
 This module provides basic mathematical classes.
 """
@@ -92,25 +93,27 @@ class Dimension (EventManager, Log, KWArgs):
     Parameters:
     -----------
     p_name_short : str
-        Short name of dimension
+        Short name of dimension.
+    p_id : str | None = None
+        Optional external dimension id.
     p_base_set 
         Base set of dimension. See constants C_BASE_SET_*. Default = C_BASE_SET_R.
     p_name_long :str
-        Long name of dimension (optional)
+        Long name of dimension (optional).
     p_name_latex : str
-        LaTeX name of dimension (optional)
+        LaTeX name of dimension (optional).
     p_unit : str
-        Unit (optional)
+        Unit (optional).
     p_unit_latex : str
-        LaTeX code of unit (optional)
+        LaTeX code of unit (optional).
     p_boundaries : list
-        List with minimum and maximum value (optional)
+        List with minimum and maximum value (optional).
     p_description : str
-        Description of dimension (optional)
+        Description of dimension (optional).
     p_symmetrical : bool
-        Information about the symmetry of the dimension (optional, default is False)
+        Information about the symmetry of the dimension (optional, default is False).
     p_logging
-        Log level (see constants of class Log). Default: Log.C_LOG_ALL
+        Log level (see constants of class Log). Default: Log.C_LOG_ALL.
     p_kwargs : dict
         Further optional keyword parameters.
     """
@@ -127,6 +130,7 @@ class Dimension (EventManager, Log, KWArgs):
 ## -------------------------------------------------------------------------------------------------
     def __init__( self, 
                   p_name_short, 
+                  p_id : str | None = None,
                   p_base_set=C_BASE_SET_R, 
                   p_name_long='', 
                   p_name_latex='', 
@@ -142,7 +146,7 @@ class Dimension (EventManager, Log, KWArgs):
         EventManager.__init__(self)
         Log.__init__(self, p_logging=p_logging)
 
-        self._id = str(uuid.uuid4())
+        self._id = str(uuid.uuid4()) if p_id is None else p_id
         self._name_short    = self.C_NAME = p_name_short
         self._base_set      = p_base_set
         self._name_long     = p_name_long
