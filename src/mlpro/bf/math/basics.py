@@ -94,8 +94,6 @@ class Dimension (EventManager, Log, KWArgs):
     -----------
     p_name_short : str
         Short name of dimension.
-    p_id : str | None = None
-        Optional external dimension id.
     p_base_set 
         Base set of dimension. See constants C_BASE_SET_*. Default = C_BASE_SET_R.
     p_name_long :str
@@ -114,6 +112,8 @@ class Dimension (EventManager, Log, KWArgs):
         Information about the symmetry of the dimension (optional, default is False).
     p_logging
         Log level (see constants of class Log). Default: Log.C_LOG_ALL.
+    p_id : str | None = None
+        Optional external dimension id.
     p_kwargs : dict
         Further optional keyword parameters.
     """
@@ -130,7 +130,6 @@ class Dimension (EventManager, Log, KWArgs):
 ## -------------------------------------------------------------------------------------------------
     def __init__( self, 
                   p_name_short, 
-                  p_id : str | None = None,
                   p_base_set=C_BASE_SET_R, 
                   p_name_long='', 
                   p_name_latex='', 
@@ -140,6 +139,7 @@ class Dimension (EventManager, Log, KWArgs):
                   p_description='',
                   p_symmetrical:bool=False,
                   p_logging = Log.C_LOG_ALL,
+                  p_id : str | None = None,
                   **p_kwargs ):
 
         KWArgs.__init__(self, **p_kwargs)
