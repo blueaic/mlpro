@@ -1,27 +1,29 @@
-## -------------------------------------------------------------------------------------------------
-## -- Project : MLPro - The integrative middleware framework for standardized machine learning
-## -- Package : mlpro.oa.tasks.changedetectors
-## -- Module  : basics.py
-## -------------------------------------------------------------------------------------------------
-## -- History :
-## -- yyyy-mm-dd  Ver.      Auth.    Description
-## -- 2025-05-28  0.1.0     DA/DS    Creation
-## -- 2025-05-30  1.0.0     DA/DS    Completion
-## -- 2025-06-03  1.1.0     DA       Class ChangeDetector: new parameter p_thrs_inst
-## -- 2025-06-04  1.2.0     DA       Class ChangeDetector: new classmethod get_event_id()
-## -- 2025-06-06  1.3.0     DA       Refactoring: p_inst -> p_instances
-## -- 2025-06-08  1.3.1     DA       Review and small adjustments
-## -- 2025-06-13  1.4.0     DA       Class Change: param p_id is now initialized to -1
-## -- 2025-06-15  1.5.0     DA       Class ChangeDetector: 
-## --                                - corrected method update_plot()
-## --                                - added methods _update_plot_*()
-## -- 2025-06-24  1.5.1     DA/DS    status attribute is changed into a public attribute
-## -- 2025-07-15  1.5.2     DA/DS    Class Change: removed self._event_id
-## -- 2025-10-07  1.6.0     DA       Class Change: new attribute status_changed 
-## -------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
+# -- Project : MLPro - The integrative middleware framework for standardized machine learning
+# -- Package : mlpro.oa.tasks.changedetectors
+# -- Module  : basics.py
+# --------------------------------------------------------------------------------------------------
+# -- History :
+# -- yyyy-mm-dd  Ver.      Auth.    Description
+# -- 2025-05-28  0.1.0     DA/DS    Creation
+# -- 2025-05-30  1.0.0     DA/DS    Completion
+# -- 2025-06-03  1.1.0     DA       Class ChangeDetector: new parameter p_thrs_inst
+# -- 2025-06-04  1.2.0     DA       Class ChangeDetector: new classmethod get_event_id()
+# -- 2025-06-06  1.3.0     DA       Refactoring: p_inst -> p_instances
+# -- 2025-06-08  1.3.1     DA       Review and small adjustments
+# -- 2025-06-13  1.4.0     DA       Class Change: param p_id is now initialized to -1
+# -- 2025-06-15  1.5.0     DA       Class ChangeDetector:
+# --                                - corrected method update_plot()
+# --                                - added methods _update_plot_*()
+# -- 2025-06-24  1.5.1     DA/DS    status attribute is changed into a public attribute
+# -- 2025-07-15  1.5.2     DA/DS    Class Change: removed self._event_id
+# -- 2025-10-07  1.6.0     DA       Class Change: new attribute status_changed
+# -- 2026-12-08  1.6.1     DA       Exclude control packets from change plotting
+# -- 2026-12-10  1.6.2     DA       Count delegated change plots as one update per figure
+# --------------------------------------------------------------------------------------------------
 
 """
-Ver. 1.6.0 (2025-10-07)
+Ver. 1.6.2 (2026-12-10)
 
 This module provides templates for change detection to be used in the context of online adaptivity.
 """
@@ -29,7 +31,10 @@ This module provides templates for change detection to be used in the context of
 try:
     from matplotlib.figure import Figure
 except:
-    class Figure : pass
+
+    class Figure:
+        pass
+
 
 from mlpro.bf.various import Id, Log, TStampType
 from mlpro.bf.plot import Plottable, PlotSettings
@@ -40,15 +45,14 @@ from mlpro.bf.streams import Instance, InstDict, InstTypeNew
 from mlpro.oa.streams import OAStreamTask
 
 
-# Export list for public API
-__all__ = [ 'Change',
-            'ChangeDetector' ]
+# Public API
+__all__ = ['Change', 'ChangeDetector']
 
 
 
-## -------------------------------------------------------------------------------------------------
-## -------------------------------------------------------------------------------------------------
-class Change (Id, Event, Plottable, Renormalizable):
+# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
+class Change(Id, Event, Plottable, Renormalizable):
     """
     This is the base class for change events which can be raised by the change detectors when an
     change is detected. The Change class and all subtypes provide the public attribute **event_id**
@@ -78,38 +82,35 @@ class Change (Id, Event, Plottable, Renormalizable):
         Event id for handler regristration. See method ChangeDetector.register_event_handler().
     """
 
-    C_PLOT_ACTIVE           = False
-    C_PLOT_STANDALONE       = False
-    C_PLOT_VALID_VIEWS      = [ PlotSettings.C_VIEW_2D, 
-                                PlotSettings.C_VIEW_3D, 
-                                PlotSettings.C_VIEW_ND ]
-    C_PLOT_DEFAULT_VIEW     = PlotSettings.C_VIEW_ND
+    C_PLOT_ACTIVE = False
+    C_PLOT_STANDALONE = False
+    C_PLOT_VALID_VIEWS = [PlotSettings.C_VIEW_2D, PlotSettings.C_VIEW_3D, PlotSettings.C_VIEW_ND]
+    C_PLOT_DEFAULT_VIEW = PlotSettings.C_VIEW_ND
 
-## -------------------------------------------------------------------------------------------------
-    def __init__( self,
-                  p_id : int = -1,
-                  p_status : bool = True,
-                  p_tstamp : TStampType = None,
-                  p_visualize : bool = False,
-                  p_raising_object : object = None,
-                  **p_kwargs ):
-        
-        Id.__init__( self, p_id = p_id )
+# --------------------------------------------------------------------------------------------------
+    def __init__(
+        self,
+        p_id: int = -1,
+        p_status: bool = True,
+        p_tstamp: TStampType = None,
+        p_visualize: bool = False,
+        p_raising_object: object = None,
+        **p_kwargs,
+    ):
 
-        Event.__init__( self, 
-                        p_raising_object=p_raising_object,
-                        p_tstamp=p_tstamp, 
-                        **p_kwargs )
-        
-        Plottable.__init__( self, p_visualize = p_visualize )
+        Id.__init__(self, p_id=p_id)
 
-        self._status : bool        = p_status
-        self.status_changed : bool = True
-        
+        Event.__init__(self, p_raising_object=p_raising_object, p_tstamp=p_tstamp, **p_kwargs)
 
-## -------------------------------------------------------------------------------------------------
+        Plottable.__init__(self, p_visualize=p_visualize)
+
+        self._status: bool = p_status
+        self.status_changed: bool = True
+
+
+# --------------------------------------------------------------------------------------------------
     @classmethod
-    def get_event_id( cls, p_status : bool ):
+    def get_event_id(cls, p_status: bool):
         """
         Class method determining the event id to be used for event handler registration at change
         detectors. See class ChangeDetector and its method register_event_handler() inherited from
@@ -118,7 +119,8 @@ class Change (Id, Event, Plottable, Renormalizable):
         Parameters
         ----------
         p_status : bool = True
-            Status of the change. True marks the beginning of a change, while False indicates its end.
+            Status of the change. True marks the beginning of a change, while False indicates its
+            end.
         """
 
         if p_status:
@@ -127,33 +129,32 @@ class Change (Id, Event, Plottable, Renormalizable):
             return cls.__name__ + '(OFF)'
 
 
-## -------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
     def _get_event_id(self) -> str:
-        return self.get_event_id( p_status = self.status )
-    
+        return self.get_event_id(p_status=self.status)
 
-## -------------------------------------------------------------------------------------------------
+
+# --------------------------------------------------------------------------------------------------
     def _get_status(self) -> bool:
         return self._status
-    
 
-## -------------------------------------------------------------------------------------------------
+
+# --------------------------------------------------------------------------------------------------
     def _set_status(self, p_status: bool):
         self.status_changed = self._status != p_status
-        self._status        = p_status
+        self._status = p_status
 
-
-## -------------------------------------------------------------------------------------------------
-    event_id = property( fget = _get_event_id )
-    status   = property( fget = _get_status, fset = _set_status )
-
-
+# --------------------------------------------------------------------------------------------------
+    event_id = property(fget=_get_event_id)
+    status = property(fget=_get_status, fset=_set_status)
 
 
 
-## -------------------------------------------------------------------------------------------------
-## -------------------------------------------------------------------------------------------------
-class ChangeDetector (OAStreamTask):
+
+
+# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
+class ChangeDetector(OAStreamTask):
     """
     Base class for change detectors.
 
@@ -179,55 +180,59 @@ class ChangeDetector (OAStreamTask):
         Further optional named parameters.
     """
 
-    C_TYPE              = 'Change Detector'
+    C_TYPE = 'Change Detector'
 
-    C_PLOT_ACTIVE       = True
-    C_PLOT_STANDALONE   = False
+    C_PLOT_ACTIVE = True
+    C_PLOT_STANDALONE = False
 
-## -------------------------------------------------------------------------------------------------
-    def __init__( self,
-                  p_name:str = None,
-                  p_range_max = OAStreamTask.C_RANGE_THREAD,
-                  p_ada : bool = True,
-                  p_duplicate_data : bool = False,
-                  p_visualize : bool = False,
-                  p_logging = Log.C_LOG_ALL,
-                  p_change_buffer_size : int = 100,
-                  p_thrs_inst : int = 0,
-                  **p_kwargs ):
+# --------------------------------------------------------------------------------------------------
+    def __init__(
+        self,
+        p_name: str = None,
+        p_range_max=OAStreamTask.C_RANGE_THREAD,
+        p_ada: bool = True,
+        p_duplicate_data: bool = False,
+        p_visualize: bool = False,
+        p_logging=Log.C_LOG_ALL,
+        p_change_buffer_size: int = 100,
+        p_thrs_inst: int = 0,
+        **p_kwargs,
+    ):
 
-        super().__init__( p_name = p_name,
-                          p_range_max = p_range_max,
-                          p_ada = p_ada,
-                          p_duplicate_data = p_duplicate_data,
-                          p_visualize = p_visualize,
-                          p_logging = p_logging,
-                          **p_kwargs )
-        
-        self._change_id : int          = 0
-        self.changes                   = {}
-        self._change_buffer_size : int = p_change_buffer_size
-        self._thrs_inst : int          = p_thrs_inst
-        self._num_inst : int           = 0
-        self._chk_num_inst : bool      = True
+        super().__init__(
+            p_name=p_name,
+            p_range_max=p_range_max,
+            p_ada=p_ada,
+            p_duplicate_data=p_duplicate_data,
+            p_visualize=p_visualize,
+            p_logging=p_logging,
+            **p_kwargs,
+        )
+
+        self._change_id: int = 0
+        self.changes = {}
+        self._change_buffer_size: int = p_change_buffer_size
+        self._thrs_inst: int = p_thrs_inst
+        self._num_inst: int = 0
+        self._chk_num_inst: bool = True
 
 
-## -------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
     def _get_next_change_id(self):
         """
-        Methd that returns the id of the next change. 
+        Methd that returns the id of the next change.
 
         Returns
         -------
         _change_id : int
         """
 
-        self._change_id +=1
+        self._change_id += 1
         return self._change_id
 
 
-## -------------------------------------------------------------------------------------------------
-    def _buffer_change(self, p_change:Change):
+# --------------------------------------------------------------------------------------------------
+    def _buffer_change(self, p_change: Change):
         """
         Method to be used to add a new change. Please use as part of your algorithm.
 
@@ -238,22 +243,24 @@ class ChangeDetector (OAStreamTask):
         """
 
         # 1 Buffering turned on?
-        if self._change_buffer_size <= 0: return
+        if self._change_buffer_size <= 0:
+            return
 
         # 2 Buffer full?
-        if len( self.changes ) >= self._change_buffer_size:
+        if len(self.changes) >= self._change_buffer_size:
             # 2.1 Remove oldest entry
-            oldest_key    = next(iter(self.changes))
+            oldest_key = next(iter(self.changes))
             oldest_change = self.changes.pop(oldest_key)
             oldest_change.remove_plot()
 
         # 3 Buffer new change
-        if p_change.id == -1: p_change.id = self._get_next_change_id() 
+        if p_change.id == -1:
+            p_change.id = self._get_next_change_id()
         self.changes[p_change.id] = p_change
 
 
-## -------------------------------------------------------------------------------------------------
-    def _remove_change(self, p_change:Change):
+# --------------------------------------------------------------------------------------------------
+    def _remove_change(self, p_change: Change):
         """
         Method to remove an existing change. Please use as part of your algorithm.
 
@@ -267,13 +274,12 @@ class ChangeDetector (OAStreamTask):
         del self.changes[p_change.id]
 
 
-## -------------------------------------------------------------------------------------------------
-    def _raise_change_event( self, 
-                             p_change: Change, 
-                             p_instance : Instance = None,
-                             p_buffer: bool = True ):
+# --------------------------------------------------------------------------------------------------
+    def _raise_change_event(
+        self, p_change: Change, p_instance: Instance = None, p_buffer: bool = True
+    ):
         """
-        Method to raise an change event. 
+        Method to raise an change event.
 
         Parameters
         ----------
@@ -292,20 +298,20 @@ class ChangeDetector (OAStreamTask):
             else:
                 p_change.tstamp = self.get_so().tstamp
 
-        if p_buffer: self._buffer_change( p_change=p_change )
+        if p_buffer:
+            self._buffer_change(p_change=p_change)
 
-        if self.get_visualization(): 
-            p_change.init_plot( p_figure=self._figure, 
-                                 p_plot_settings=self.get_plot_settings() )
+        if self.get_visualization():
+            p_change.init_plot(p_figure=self._figure, p_plot_settings=self.get_plot_settings())
 
-        self._raise_event( p_event_id = p_change.event_id,
-                           p_event_object = p_change )
+        self._raise_event(p_event_id=p_change.event_id, p_event_object=p_change)
 
 
-## -------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
     def _detect(self, p_instance: Instance, **p_kwargs):
         """
-        Custom method for the main detection algorithm. Use the _raise_change_event() method to raise
+        Custom method for the main detection algorithm. Use the _raise_change_event() method to
+        raise
         a change detected by your algorithm.
 
         Parameters
@@ -319,12 +325,11 @@ class ChangeDetector (OAStreamTask):
         pass
 
 
-## -------------------------------------------------------------------------------------------------
-    def _triage( self, 
-                 p_change: Change,
-                 **p_kwargs ) -> bool:
+# --------------------------------------------------------------------------------------------------
+    def _triage(self, p_change: Change, **p_kwargs) -> bool:
         """
-        Custom method for change triage. Decides whether an already existing change is kept or removed.
+        Custom method for change triage. Decides whether an already existing change is kept or
+        removed.
         This method is called by the _run() method als part of its cleanup mechanism.
 
         Parameters
@@ -343,7 +348,7 @@ class ChangeDetector (OAStreamTask):
         return False
 
 
-## -------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
     def _run(self, p_instances: InstDict):
         """
         This method is called by the stream task to process the incoming instance.
@@ -361,68 +366,78 @@ class ChangeDetector (OAStreamTask):
 
         # 0 Check whether the minimum number of instances has been reached
         if self._chk_num_inst:
-            self._num_inst += len( p_instances )
-            if self._num_inst < self._thrs_inst: return
+            self._num_inst += len(p_instances)
+            if self._num_inst < self._thrs_inst:
+                return
             self._chk_num_inst = False
 
-
-        # 1 Execution of the main detection algorithm for each new instance       
-        for (inst_type, inst) in p_instances.values():
-            if inst_type != InstTypeNew: continue
-            self._detect( p_instance = inst, **self.kwargs )
-
+        # 1 Execution of the main detection algorithm for each new instance
+        for inst_type, inst in p_instances.values():
+            if inst_type != InstTypeNew:
+                continue
+            self._detect(p_instance=inst, **self.kwargs)
 
         # 2 Clean-up loop ('triage')
         triage_list = []
 
         # 2.1 Collect changes to be deleted
         for change in self.changes.values():
-
             # 2.1.1 Apply custom triage method to each change
-            if self._triage( p_change = change, **self.kwargs ):
-                triage_list.append( change )
+            if self._triage(p_change=change, **self.kwargs):
+                triage_list.append(change)
 
         # 2.2 Remove all obsolete changes from the triage list
         for change in triage_list:
-            self._remove_change( p_change = change )
+            self._remove_change(p_change=change)
 
-                 
-## -------------------------------------------------------------------------------------------------
+
+# --------------------------------------------------------------------------------------------------
     def init_plot(self, p_figure: Figure = None, p_plot_settings: PlotSettings = None):
 
-        if not self.get_visualization(): return
+        if not self.get_visualization():
+            return
 
         self._plot_ax_xlim = None
         self._plot_ax_ylim = None
         self._plot_ax_zlim = None
 
-        super().init_plot( p_figure=p_figure, p_plot_settings=p_plot_settings)
+        super().init_plot(p_figure=p_figure, p_plot_settings=p_plot_settings)
 
         for change in self.changes.values():
-            change.init_plot(p_figure=p_figure, p_plot_settings = p_plot_settings)
-    
+            change.init_plot(p_figure=p_figure, p_plot_settings=p_plot_settings)
 
-## -------------------------------------------------------------------------------------------------
-    def update_plot(self, p_instances : InstDict = None, **p_kwargs):
-    
-        if not self.get_visualization(): return
+
+# --------------------------------------------------------------------------------------------------
+    def update_plot(self, p_instances: InstDict = None, **p_kwargs):
+
+        packet = self._get_data_plot_packet(p_instances=p_instances)
+        if packet is None:
+            return
+
+        p_instances, _ = packet
 
         axes = self._plot_settings.axes
 
         ax_xlim_new = axes.get_xlim()
         if self._plot_settings.view != PlotSettings.C_VIEW_ND:
-            axlimits_changed = ( self._plot_ax_xlim is None ) or ( self._plot_ax_xlim != ax_xlim_new )
+            axlimits_changed = (self._plot_ax_xlim is None) or (self._plot_ax_xlim != ax_xlim_new)
         else:
             axlimits_changed = False
 
         ax_ylim_new = axes.get_ylim()
-        axlimits_changed = axlimits_changed or ( self._plot_ax_ylim is None ) or ( self._plot_ax_ylim != ax_ylim_new )
+        axlimits_changed = (
+            axlimits_changed or (self._plot_ax_ylim is None) or (self._plot_ax_ylim != ax_ylim_new)
+        )
         try:
             ax_zlim_new = axes.get_zlim()
-            axlimits_changed = axlimits_changed or ( self._plot_ax_zlim is None ) or ( self._plot_ax_zlim != ax_zlim_new )
+            axlimits_changed = (
+                axlimits_changed
+                or (self._plot_ax_zlim is None)
+                or (self._plot_ax_zlim != ax_zlim_new)
+            )
         except:
             ax_zlim_new = None
-        
+
         self._plot_ax_xlim = ax_xlim_new
         self._plot_ax_ylim = ax_ylim_new
         self._plot_ax_zlim = ax_zlim_new
@@ -430,36 +445,39 @@ class ChangeDetector (OAStreamTask):
         if self.changes:
             # One of the changes will refresh the plot
             for change in self.changes.values():
-                change.update_plot( p_axlimits_changed = axlimits_changed,
-                                    p_xlim = ax_xlim_new,
-                                    p_ylim = ax_ylim_new,
-                                    p_zlim = ax_zlim_new,
-                                    **p_kwargs )
-                
+                change.update_plot(
+                    p_axlimits_changed=axlimits_changed,
+                    p_xlim=ax_xlim_new,
+                    p_ylim=ax_ylim_new,
+                    p_zlim=ax_zlim_new,
+                    **p_kwargs,
+                )
+
         else:
             # Without changes the detector itself is potentially the last task refreshing the plot
-            super().update_plot( p_instances = p_instances, **p_kwargs )
+            self._update_data_plot(p_packet=packet, **p_kwargs)
 
 
-## -------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
     def _update_plot_2d(self, p_settings, p_instances, **p_kwargs) -> bool:
         return False
 
 
-## -------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
     def _update_plot_3d(self, p_settings, p_instances, **p_kwargs) -> bool:
         return False
 
 
-## -------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
     def _update_plot_nd(self, p_settings, p_instances, **p_kwargs) -> bool:
         return False
 
 
-## -------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
     def remove_plot(self, p_refresh: bool = True):
 
-        if not self.get_visualization(): return
+        if not self.get_visualization():
+            return
 
         # super().remove_plot(p_refresh=p_refresh)
 
@@ -467,18 +485,17 @@ class ChangeDetector (OAStreamTask):
             change.remove_plot(p_refresh=p_refresh)
 
 
-## -------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
     def _renormalize(self, p_normalizer):
         """
-        Internal renormalization of all buffered changes. See method OATask.renormalize_on_event() 
+        Internal renormalization of all buffered changes. See method OATask.renormalize_on_event()
         for further information.
 
         Parameters
         ----------
         p_normalizer : Normalizer
-            Normalizer object to be applied on task-specific 
+            Normalizer object to be applied on task-specific
         """
 
         for change in self.changes.values():
-           change.renormalize( p_normalizer=p_normalizer )
-
+            change.renormalize(p_normalizer=p_normalizer)

@@ -90,7 +90,6 @@ myscenario.reset()
 
 if __name__ == '__main__':
     myscenario.init_plot()
-    input('Press ENTER to start stream processing...')
 
 myscenario.run()
 

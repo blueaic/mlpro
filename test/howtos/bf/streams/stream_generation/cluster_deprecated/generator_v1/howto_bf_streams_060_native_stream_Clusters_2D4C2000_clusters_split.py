@@ -105,7 +105,6 @@ if __name__ == '__main__':
     myscenario.init_plot( p_plot_settings=PlotSettings( p_view = PlotSettings.C_VIEW_2D,
                                                         p_view_autoselect = False,
                                                         p_step_rate = step_rate ) )
-    input('Press ENTER to start stream processing...')
 
 myscenario.run()
 

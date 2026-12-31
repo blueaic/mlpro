@@ -72,6 +72,11 @@ OA workflows are intentionally hybrid. A workflow may contain adaptive OA tasks 
 is useful because not every processing step needs to learn. Rearranging dimensions, buffering a window, deriving features, or
 other deterministic processing can remain in BF-Streams while only selected stages adapt online.
 
+Visual synchronous OA workflows inherit :ref:`BF packet controls <target_bf_streams_processing_01>`
+and :ref:`plot settings <DataPlotting>`. An instance-control packet bypasses OA adaptation and
+data plotting. An OA task may react in its control hook, and the original control continues to
+its successors. Natural exhaustion lets eligible Qt workflows inspect their final plots until End.
+
 The active functional scope is summarized below.
 
 .. image:: images/oa_streams_functional_landscape.svg

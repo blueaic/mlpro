@@ -105,7 +105,7 @@ if __name__ == "__main__":
     cycle_limit = 1000
     logging     = Log.C_LOG_WE
     visualize   = True
-    step_rate   = 2
+    step_rate   = 1
   
 else:
     # 1.2 Parameters for internal unit test
@@ -129,7 +129,6 @@ if __name__ == '__main__':
     myscenario.init_plot( p_plot_settings=PlotSettings( p_view = PlotSettings.C_VIEW_3D,
                                                         p_view_autoselect = False,
                                                         p_step_rate = step_rate ) )
-    input('Press ENTER to start stream processing...')
 
 myscenario.run()
 

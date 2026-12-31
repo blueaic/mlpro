@@ -255,7 +255,6 @@ myscenario.reset()
 if __name__ == '__main__':
     myscenario.init_plot( p_plot_settings=PlotSettings( p_view = PlotSettings.C_VIEW_ND,
                                                         p_step_rate = step_rate ) )
-    input('\nPlease arrange all windows and press ENTER to start stream processing...')
 
 tp_before = datetime.now()
 myscenario.run()

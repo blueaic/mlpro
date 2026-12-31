@@ -14,7 +14,81 @@ The related data management classes can be accessed as follows:
 
     from mlpro.bf.data import * 
 
-In general, there are three main functionalities of data management in MLPro:
+Elementary data abstractions
+----------------------------
+
+MLPro provides abstractions for individual data points and data sets.
+They can be imported directly:
+
+.. code-block:: python
+
+    from mlpro.bf.data import DataPoint, DataSet, DataSetNP
+
+**DataPoint** represents a point in the feature space and optionally an associated point in
+the label space. Both values can use arbitrary data representations. A data point does not
+require a stream instance ID or timestamp.
+
+**DataSet** holds an iterable of feature values and, optionally, an iterable of corresponding
+label values. Both iterables must have the same cardinality and order if labels are supplied.
+Iteration yields individual data points lazily without copying or materializing the entire
+data set. Indexed access is available when the underlying containers support it.
+Each data set also retains a mandatory feature set and an optional label set (instances of
+``mlpro.bf.math.Set``) as dimension metadata, accessible as ``p_feature_set`` and ``p_label_set``.
+The sets are retained by reference; callers ensure consistency with the data containers.
+
+.. code-block:: python
+
+    from mlpro.bf.math import Dimension, Set
+
+    feature_set = Set()
+    feature_set.add_dim(Dimension(p_name_short='x1'))
+    feature_set.add_dim(Dimension(p_name_short='x2'))
+    label_set = Set()
+    label_set.add_dim(Dimension(p_name_short='y'))
+
+    data = DataSet(
+        p_feature_set=feature_set,
+        p_feature_values=[[1.0, 2.0], [3.0, 4.0]],
+        p_label_set=label_set,
+        p_label_values=[0.0, 1.0]
+    )
+
+    for point in data:
+        print(point.feature_values, point.label_values)
+
+    first_point = data[0]
+
+One-shot iterators are consumed during iteration. Mismatched feature and label cardinalities
+raise a ValueError during iteration.
+
+**DataSetNP** specializes DataSet for NumPy arrays. The first axis of each array indexes
+individual data points. Optional labels must have the same first-axis length as the features.
+The arrays may have different dtypes and trailing shapes and are retained without copying.
+The inherited iteration and indexed access remain available, as does direct array access.
+
+.. code-block:: python
+
+    import numpy as np
+
+    features = np.array([[1.0, 2.0], [3.0, 4.0]])
+    labels = np.array([0, 1])
+    data = DataSetNP(
+        p_feature_set=feature_set,
+        p_feature_values=features,
+        p_label_set=label_set,
+        p_label_values=labels
+    )
+
+    assert data.p_feature_set is feature_set
+    assert data.p_label_set is label_set
+
+    assert data.p_feature_values is features
+    assert data.p_label_values is labels
+
+Additional data management functionality
+----------------------------------------
+
+MLPro also provides the following data management functionality:
 
     1) **Data storing**
         The second possibility is to store a bunch of data in MLPro's **DataStoring** class with three different layers, as follows:

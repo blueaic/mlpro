@@ -165,7 +165,6 @@ if __name__ == '__main__':
                                                         p_plot_horizon = 100,
                                                         p_data_horizon = 150,
                                                         p_step_rate = step_rate ) )
-    input('\nPlease arrange all windows and press ENTER to start stream processing...')
 
 tp_before = datetime.now()
 myscenario.run()

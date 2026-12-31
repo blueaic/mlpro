@@ -356,7 +356,6 @@ if visualize:
                                                         p_data_horizon = 150,
                                                         p_step_rate = step_rate ) )
 
-    input('\n\nPlease arrange all windows and press ENTER to start stream processing...')
 
 
 
