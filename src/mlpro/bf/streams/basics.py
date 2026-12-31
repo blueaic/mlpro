@@ -114,12 +114,13 @@
 # --                                - Delegate plot metrics and recording to the backend
 # --                                - Reset metrics at scenario start and after view changes
 # -- 2026-12-15  3.11.0    DA       Refine source formatting of StreamTask plot methods
+# -- 2026-12-31  3.12.0    DA       Introduce InstanceAPI as the common instance base class
 # --                                - Remove redundant instance pacing from StreamWorkflow
 # --                                - Apply the visible history to native 2D and 3D scatter plots
 # --------------------------------------------------------------------------------------------------
 
 """
-Ver. 3.11.0 (2026-12-15)
+Ver. 3.12.0 (2026-12-31)
 
 This module provides classes for standardized data stream processing.
 
@@ -127,6 +128,7 @@ This module provides classes for standardized data stream processing.
 
 # Python imports
 import random
+from abc import ABC, abstractmethod
 from typing import Dict, Tuple
 from collections.abc import Iterator
 from itertools import cycle
@@ -150,6 +152,7 @@ __all__ = [
     'Feature',
     'Label',
     'InstId',
+    'InstanceAPI',
     'Instance',
     'InstanceControl',
     'InstanceEOS',
@@ -195,7 +198,39 @@ InstId = int
 
 # --------------------------------------------------------------------------------------------------
 # --------------------------------------------------------------------------------------------------
-class Instance(DataPoint, Id, TStamp, KWArgs):
+class InstanceAPI(ABC, DataPoint, Id):
+    """
+    Common interface for identifiable data points in a stream.
+
+    Concrete classes provide the instance ID and expose feature and optional label
+    values through the data point interface. They define how these values are stored.
+
+    Attributes
+    ----------
+    id : InstId
+        Identifier of the stream instance.
+    feature_values : Any
+        Feature values of the instance.
+    label_values : Any
+        Label values of the instance, if available.
+    """
+
+# --------------------------------------------------------------------------------------------------
+    @abstractmethod
+    def __init__(self, *p_args, **p_kwargs):
+        """
+        Initialize the concrete instance representation.
+        """
+
+        pass
+
+
+
+
+
+# --------------------------------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------
+class Instance(InstanceAPI, TStamp, KWArgs):
     """
     Instance class to store the current instance and the corresponding labels of the stream
 
