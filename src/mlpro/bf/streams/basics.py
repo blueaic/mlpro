@@ -215,15 +215,6 @@ class InstanceAPI(ABC, DataPoint, Id):
         Label values of the instance, if available.
     """
 
-# --------------------------------------------------------------------------------------------------
-    @abstractmethod
-    def __init__(self, *p_args, **p_kwargs):
-        """
-        Initialize the concrete instance representation.
-        """
-
-        pass
-
 
 
 
